@@ -6,7 +6,7 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>打工人生模拟器 v2.1.4</title>
+<title>打工人生模拟器 v2.2.0</title>
 <style>
   /* 基础动态渐变背景 */
   :root{--bg1:#0b0f14;--bg2:#131c26;--bg3:#1a2a2e;--bg4:#0f1c24;--bgFlat:#12161c}
@@ -51,12 +51,12 @@ body{background:linear-gradient(-45deg,var(--bg1),var(--bg2),var(--bg3),var(--bg
 <body>
 <div id="app"></div>
 <script>
-const VERSION='2.1.4';
-const SAVE_KEY='workLifeSave_v214';
+const VERSION='2.2.0';
+const SAVE_KEY='workLifeSave_v220';
 const UPDATE_URL='version.json';
 let UPDATE_INFO=null;
 // 已知历史存档键（即使浏览器不支持枚举，也能兜底读取）
-const OLD_SAVE_KEYS=['workLifeSave_v213','workLifeSave_v212','workLifeSave_v211','workLifeSave_v210','workLifeSave_v201','workLifeSave_v200','workLifeSave_v132','workLifeSave_v131','workLifeSave_v130','workLifeSave_v123','workLifeSave_v122'];
+const OLD_SAVE_KEYS=['workLifeSave_v214','workLifeSave_v213','workLifeSave_v212','workLifeSave_v211','workLifeSave_v210','workLifeSave_v201','workLifeSave_v200','workLifeSave_v132','workLifeSave_v131','workLifeSave_v130','workLifeSave_v123','workLifeSave_v122'];
 const LEGACY_KEYS=OLD_SAVE_KEYS;
 let MIGRATION_NOTICE=null;   // 首次自动升级时的提示，显示一次后清空
 
@@ -74,6 +74,12 @@ const THEMES={
 
 /* ==================== 更新公告 ==================== */
 const UPDATE_NOTES=[
+ {version:'2.2.0',date:'云端账号与好友',items:[
+  '【新增】云存档：注册账号后自动上传存档，换设备登录即可读取；本地游玩无需重复登录（自动续期）',
+  '【新增】好友系统：输入对方账号发送申请，对方同意后成为好友；可查看好友在线状态',
+  '【新增】在线状态：每 30 秒心跳一次，手机切到后台即停止心跳，超过 90 秒未心跳视为离线',
+  '【新增】游客模式：不登录也能继续玩，只是没有云同步和好友'
+ ]},
  {version:'2.1.4',date:'存档与经营修复',items:[
   '【修复】更新版本后偶发“库存/债务被清空”：多份历史存档并存时按进度挑选，可能选中旧存档；现改为优先最新存档时间、其次最新版本号的存档',
   '【修复】贸易商订单改为按现有库存生成：只发玩家有库存的货物，数量为 10/50/100/500/1000 的整数倍且不超过该货物现有库存',
@@ -794,7 +800,7 @@ function stockValue(){return (S.stockShares||0)*(S.stockPrice||0);}
 function totalAssets(){return S.money+stockValue()+houseValue()+carValue();}
 
 /* ==================== 存档与成就 ==================== */
-function saveGame(){try{S.saveTime=Date.now();localStorage.setItem(SAVE_KEY,JSON.stringify(S));}catch(e){}}
+function saveGame(){try{S.saveTime=Date.now();localStorage.setItem(SAVE_KEY,JSON.stringify(S));}catch(e){} cloudScheduleSave();}
 
 /* 由存档键推出人类可读版本号，如 workLifeSave_v122 -> 1.2.2 */
 function verFromKey(k){
@@ -1011,6 +1017,336 @@ function renderMenu(content, buttons){
 }
 function say(msg){S.log.push(msg);if(S.log.length>50)S.log.shift();}
 
+/* ==================== 云端：账号 / 存档 / 好友 ==================== */
+/* 在下面两行填入 Supabase 项目的 URL 与 anon public key 即可启用云端 */
+const CLOUD={url:'https://hirgffghvdksosdhimmt.supabase.co',key:'sb_publishable_437ojPNCTzbNn7M_2Mjs7A_sHdmL3zo',on:false};
+CLOUD.on=!!(CLOUD.url&&CLOUD.key);
+const SESSION_KEY='wlsSession_v1';
+let SESSION=null;
+let cloudTimer=null;
+let cloudMsg='';
+let presenceTimer=null;
+
+function cloudReady(){return !!(CLOUD.on&&CLOUD.url&&CLOUD.key);}
+function cloudLoadSession(){
+ try{SESSION=JSON.parse(localStorage.getItem(SESSION_KEY)||'null');}catch(e){SESSION=null;}
+ return SESSION;
+}
+function cloudSaveSession(){
+ try{
+  if(SESSION)localStorage.setItem(SESSION_KEY,JSON.stringify(SESSION));
+  else localStorage.removeItem(SESSION_KEY);
+ }catch(e){}
+}
+function cloudEmail(acc){return String(acc||'').toLowerCase()+'@players.local';}
+function cloudFetch(path,opt){
+ opt=opt||{};
+ const h={'apikey':CLOUD.key,'Content-Type':'application/json'};
+ h['Authorization']='Bearer '+(((opt.noauth)||!SESSION)?CLOUD.key:SESSION.access_token);
+ if(opt.prefer)h['Prefer']=opt.prefer;
+ return fetch(CLOUD.url+path,{
+  method:opt.method||'GET',
+  headers:h,
+  body:opt.body?JSON.stringify(opt.body):undefined,
+  cache:'no-store'
+ }).then(function(r){
+  return r.text().then(function(t){
+   var d=null;
+   try{d=t?JSON.parse(t):null;}catch(e){d=t;}
+   if(!r.ok){
+    var m=(d&&(d.message||d.msg||d.error_description||d.error))||('HTTP '+r.status);
+    throw new Error(m);
+   }
+   return d;
+  });
+ });
+}
+function cloudSetSession(d){
+ const email=(d.user&&d.user.email)||'';
+ const prev=SESSION||{};
+ SESSION={access_token:d.access_token,refresh_token:d.refresh_token,
+  expires_at:Date.now()+((d.expires_in||3600)*1000),
+  uid:(d.user&&d.user.id)||prev.uid,
+  account:email?email.split('@')[0]:(prev.account||''),
+  nickname:prev.nickname};
+ cloudSaveSession();
+}
+function cloudUpsertPlayer(acc,nick){
+ return cloudFetch('/rest/v1/players',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',
+  body:{id:SESSION.uid,account:String(acc||'').toLowerCase(),nickname:nick||acc,last_seen:new Date().toISOString()}});
+}
+function cloudTouchPlayer(){
+ if(!SESSION||!SESSION.uid)return Promise.resolve();
+ return cloudFetch('/rest/v1/players?id=eq.'+SESSION.uid,{method:'PATCH',prefer:'return=minimal',
+  body:{last_seen:new Date().toISOString()}}).catch(function(){});
+}
+function cloudSignup(acc,pw,nick){
+ return cloudFetch('/auth/v1/signup',{method:'POST',noauth:true,body:{email:cloudEmail(acc),password:pw}})
+  .then(function(d){
+   if(!d||!d.access_token)throw new Error('项目开启了邮箱验证：请在 Supabase → Authentication → Providers → Email 关闭 Confirm email');
+   cloudSetSession(d);
+   SESSION.account=String(acc||'').toLowerCase();
+   SESSION.nickname=nick||acc;
+   cloudSaveSession();
+   return cloudUpsertPlayer(acc,nick).then(function(){return true;});
+  });
+}
+function cloudLogin(acc,pw){
+ return cloudFetch('/auth/v1/token?grant_type=password',{method:'POST',noauth:true,body:{email:cloudEmail(acc),password:pw}})
+  .then(function(d){
+   cloudSetSession(d);
+   return cloudFetch('/rest/v1/players?id=eq.'+SESSION.uid+'&select=account,nickname').then(function(rows){
+    if(rows&&rows[0]){
+     SESSION.account=rows[0].account;
+     SESSION.nickname=rows[0].nickname;
+     cloudSaveSession();
+    }
+    return cloudTouchPlayer();
+   });
+  });
+}
+function cloudRestore(){
+ if(!cloudReady())return Promise.resolve(false);
+ cloudLoadSession();
+ if(!SESSION||!SESSION.refresh_token)return Promise.resolve(false);
+ if(SESSION.expires_at&&Date.now()<SESSION.expires_at-60000)return Promise.resolve(true);
+ return cloudFetch('/auth/v1/token?grant_type=refresh_token',{method:'POST',noauth:true,body:{refresh_token:SESSION.refresh_token}})
+  .then(function(d){cloudSetSession(d);return true;})
+  .catch(function(){SESSION=null;cloudSaveSession();return false;});
+}
+function cloudPush(){
+ if(!SESSION||!SESSION.uid)return Promise.resolve(false);
+ if(typeof S==='undefined'||!S)return Promise.resolve(false);
+ return cloudFetch('/rest/v1/saves',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',
+  body:{user_id:SESSION.uid,data:S,ver:VERSION,updated_at:new Date().toISOString()}})
+  .then(function(){try{localStorage.setItem('wlsSyncAt',String(Date.now()));}catch(e){}return true;})
+  .catch(function(){return false;});
+}
+function cloudPull(){
+ if(!SESSION||!SESSION.uid)return Promise.resolve(null);
+ return cloudFetch('/rest/v1/saves?user_id=eq.'+SESSION.uid+'&select=data,updated_at,ver')
+  .then(function(rows){return rows&&rows[0]?rows[0]:null;})
+  .catch(function(){return null;});
+}
+function cloudScheduleSave(){
+ if(!cloudReady()||!SESSION)return;
+ try{clearTimeout(cloudTimer);}catch(e){}
+ cloudTimer=setTimeout(function(){cloudPush();},2500);
+}
+function cloudFindPlayer(acc){
+ return cloudFetch('/rest/v1/players?account=eq.'+encodeURIComponent(String(acc||'').toLowerCase())+'&select=id,account,nickname');
+}
+function cloudSendRequest(acc){
+ return cloudFindPlayer(acc).then(function(rows){
+  if(!rows||!rows.length)throw new Error('没有找到这个账号');
+  if(rows[0].id===SESSION.uid)throw new Error('不能添加自己');
+  return cloudFetch('/rest/v1/friends',{method:'POST',prefer:'return=minimal,resolution=ignore-duplicates',
+   body:{requester:SESSION.uid,addressee:rows[0].id,status:'pending'}});
+ });
+}
+function cloudFriends(){
+ return cloudFetch('/rest/v1/friends?or=(requester.eq.'+SESSION.uid+',addressee.eq.'+SESSION.uid+')&select=id,requester,addressee,status')
+  .then(function(rows){
+   rows=rows||[];
+   var ids=[];
+   rows.forEach(function(f){
+    var other=(f.requester===SESSION.uid)?f.addressee:f.requester;
+    if(ids.indexOf(other)<0)ids.push(other);
+   });
+   if(!ids.length)return {rows:rows,players:{}};
+   var q=ids.join(',');
+   return cloudFetch('/rest/v1/players?id=in.('+q+')&select=id,account,nickname,last_seen').then(function(ps){
+    var map={};
+    (ps||[]).forEach(function(p){map[p.id]=p;});
+    return {rows:rows,players:map};
+   });
+  });
+}
+function cloudAccept(id){return cloudFetch('/rest/v1/friends?id=eq.'+id,{method:'PATCH',prefer:'return=minimal',body:{status:'accepted'}});}
+function cloudDrop(id){return cloudFetch('/rest/v1/friends?id=eq.'+id,{method:'DELETE',prefer:'return=minimal'});}
+function cloudPresenceStart(){
+ if(presenceTimer)clearInterval(presenceTimer);
+ presenceTimer=setInterval(function(){
+  if(!cloudReady()||!SESSION)return;
+  if(typeof document!=='undefined'&&document.visibilityState==='hidden')return;
+  cloudTouchPlayer();
+ },30000);
+}
+function isOnline(p){
+ if(!p||!p.last_seen)return false;
+ var t=Date.parse(p.last_seen)||0;
+ return (Date.now()-t)<90000;
+}
+function agoText(ts){
+ if(!ts)return '未知';
+ var t=Date.parse(ts)||0;
+ if(!t)return '未知';
+ var s2=Math.max(0,Math.floor((Date.now()-t)/1000));
+ if(s2<60)return s2+' 秒前';
+ if(s2<3600)return Math.floor(s2/60)+' 分钟前';
+ if(s2<86400)return Math.floor(s2/3600)+' 小时前';
+ return Math.floor(s2/86400)+' 天前';
+}
+
+/* ---------- 账号界面 ---------- */
+function accountLabel(){
+ if(!cloudReady())return '👤 游客';
+ if(SESSION)return '👤 '+(SESSION.nickname||SESSION.account||'已登录');
+ return '👤 未登录';
+}
+function accountHome(){
+ if(!cloudReady()){
+  render(`══════ 👤 账号 ══════
+云端功能未配置：需要在游戏里填入 Supabase 的 URL 与 anon key。
+
+不配置也能正常玩，只是没有云存档和好友。`,[{t:"🔙 返回",f:mainMenu}]);
+  return;
+ }
+ if(!SESSION){
+  app.innerHTML=statusHTML()+
+  `<div class="content-box">══════ 👤 账号 ══════
+账号（小写字母/数字/下划线，3~20 位）：
+<input id="acc" type="text" maxlength="20" value="" style="width:160px">
+密码（至少 6 位）：
+<input id="pw" type="password" maxlength="32" value="" style="width:160px">
+昵称（注册时可填，可留空）：
+<input id="nick" type="text" maxlength="12" value="" style="width:160px">
+${cloudMsg?`<div style="color:#e8a76b;margin-top:8px">${cloudMsg}</div>`:''}
+<div style="color:#5c7a68;font-size:12px;margin-top:8px">注册后会自动把当前存档传到云端；不登录可以继续游客游玩。</div></div>
+  <div id="btns" style="margin-top:10px"></div>`+logHTML();
+  const btns=$("btns");
+  const mk=(t,f)=>{const b=document.createElement("button");b.textContent=t;b.onclick=f;btns.appendChild(b);};
+  mk("🔐 登录",doCloudLogin);
+  mk("✨ 注册",doCloudSignup);
+  mk("🚶 游客游玩",()=>{cloudMsg='';mainMenu();});
+  mk("🔙 返回",()=>{cloudMsg='';mainMenu();});
+  return;
+ }
+ const syncAt=(function(){try{return Number(localStorage.getItem('wlsSyncAt'))||0;}catch(e){return 0;}})();
+ render(`══════ 👤 账号 ══════
+账号：${SESSION.account}
+昵称：${SESSION.nickname||'(未设置)'}
+状态：已登录（自动续期，无需反复登录）
+上次云同步：${syncAt?new Date(syncAt).toLocaleString('zh-CN'):'还没有'}
+
+好友需要通过「账号」来添加：把上面的账号发给对方即可。`,[
+  {t:"⬆️ 立即上传存档",f:()=>{cloudMsg='';accountHome();cloudPush().then(function(ok){cloudMsg=ok?'上传成功':'上传失败';accountHome();});}},
+  {t:"⬇️ 从云端读取",f:cloudCompare},
+  {t:"👥 好友",f:friendsHome},
+  {t:"🚪 退出登录",f:()=>{SESSION=null;cloudSaveSession();cloudMsg='已退出';accountHome();}},
+  {t:"🔙 返回",f:mainMenu}
+ ]);
+}
+function doCloudLogin(){
+ const acc=($("acc").value||'').trim().toLowerCase();
+ const pw=$("pw").value||'';
+ if(!/^[a-z0-9_]{3,20}$/.test(acc)){cloudMsg='账号只能用小写字母/数字/下划线，3~20 位';accountHome();return;}
+ if(pw.length<6){cloudMsg='密码至少 6 位';accountHome();return;}
+ cloudMsg='登录中…';accountHome();
+ cloudLogin(acc,pw).then(function(){cloudMsg='';cloudCompare();})
+  .catch(function(e){cloudMsg='登录失败：'+e.message;accountHome();});
+}
+function doCloudSignup(){
+ const acc=($("acc").value||'').trim().toLowerCase();
+ const pw=$("pw").value||'';
+ const nick=($("nick").value||'').trim();
+ if(!/^[a-z0-9_]{3,20}$/.test(acc)){cloudMsg='账号只能用小写字母/数字/下划线，3~20 位';accountHome();return;}
+ if(pw.length<6){cloudMsg='密码至少 6 位';accountHome();return;}
+ cloudMsg='注册中…';accountHome();
+ cloudSignup(acc,pw,nick||acc).then(function(){
+  cloudMsg='';
+  cloudPush().then(function(){accountHome();});
+ }).catch(function(e){cloudMsg='注册失败：'+e.message;accountHome();});
+}
+function cloudCompare(){
+ if(!SESSION){accountHome();return;}
+ cloudPull().then(function(row){
+  if(!row){
+   cloudPush().then(function(ok){cloudMsg=ok?'云端还没有存档，已上传当前进度':'上传失败';accountHome();});
+   return;
+  }
+  const remoteTime=Date.parse(row.updated_at)||0;
+  const localTime=(S&&S.saveTime)||0;
+  const remoteHas=row.data&&row.data.totalMonths>=0;
+  render(`══════ ☁️ 云存档 ══════
+本地存档：${S?('第 '+S.year+' 年 '+S.month+' 月 · 总第 '+(S.totalMonths+1)+' 月'):'无'}（${localTime?new Date(localTime).toLocaleString('zh-CN'):'未保存过'}）
+云端存档：${remoteHas?('第 '+row.data.year+' 年 '+row.data.month+' 月 · 总第 '+(row.data.totalMonths+1)+' 月'):'无'}（${remoteTime?new Date(remoteTime).toLocaleString('zh-CN'):'未知'}）
+
+选择要保留的版本：`,[
+   {t:"⬇️ 用云端覆盖本地",f:()=>{
+     if(!row.data){cloudMsg='云端没有有效存档';accountHome();return;}
+     S=normalizeSave(row.data);
+     saveGame();
+     cloudMsg='已读取云端存档';
+     mainMenu();
+   }},
+   {t:"⬆️ 用本地覆盖云端",f:()=>{cloudPush().then(function(ok){cloudMsg=ok?'已上传本地存档':'上传失败';accountHome();});}},
+   {t:"🔙 返回",f:accountHome}
+  ]);
+ });
+}
+
+/* ---------- 好友界面 ---------- */
+function friendsHome(){
+ if(!SESSION){accountHome();return;}
+ return cloudFriends().then(function(res){
+  const rows=res.rows||[],map=res.players||{};
+  const incoming=[],outgoing=[],friends=[];
+  rows.forEach(function(f){
+   if(f.status==='accepted')friends.push(f);
+   else if(f.addressee===SESSION.uid)incoming.push(f);
+   else outgoing.push(f);
+  });
+  function pname(uid){const p=map[uid];return p?(p.nickname||p.account)+'（'+p.account+'）':'未知玩家';}
+  let html=`══════ 👥 好友 ══════
+我的账号：<span class="good">${SESSION.account}</span>（把它发给对方，对方才能加你）
+
+`;
+  if(incoming.length){
+   html+='📥 待处理申请：\n';
+   incoming.forEach(function(f){html+='　'+pname(f.requester)+'\n';});
+  }
+  if(friends.length){
+   html+='\n✅ 好友：\n';
+   friends.forEach(function(f){
+    const other=(f.requester===SESSION.uid)?f.addressee:f.requester;
+    const p=map[other]||{};
+    const on=isOnline(p);
+    html+='　'+(on?'🟢 在线':'⚪ 离线')+'　'+pname(other)+'　最后活跃：'+agoText(p.last_seen)+'\n';
+   });
+  }
+  if(outgoing.length){
+   html+='\n📤 已发送（等待对方同意）：\n';
+   outgoing.forEach(function(f){html+='　'+pname(f.addressee)+'\n';});
+  }
+  if(!incoming.length&&!friends.length&&!outgoing.length)html+='还没有好友，先添加一个吧。';
+  html+='\n\n添加好友：<input id="facc" type="text" maxlength="20" value="" style="width:140px">';
+  const btns=[];
+  btns.push({t:"➕ 发送申请",f:()=>{
+   const acc=($("facc").value||'').trim().toLowerCase();
+   if(!acc){cloudMsg='请输入对方账号';friendsHome();return;}
+   cloudSendRequest(acc).then(function(){cloudMsg='申请已发送，等待对方同意';friendsHome();})
+    .catch(function(e){cloudMsg='发送失败：'+e.message;friendsHome();});
+  }});
+  if(incoming.length){
+   btns.push({t:"✅ 同意最新申请",f:()=>{
+    cloudAccept(incoming[0].id).then(function(){cloudMsg='已同意';friendsHome();})
+     .catch(function(e){cloudMsg='操作失败：'+e.message;friendsHome();});
+   }});
+   btns.push({t:"❌ 拒绝最新申请",f:()=>{
+    cloudDrop(incoming[0].id).then(function(){cloudMsg='已拒绝';friendsHome();})
+     .catch(function(e){cloudMsg='操作失败：'+e.message;friendsHome();});
+   }});
+  }
+  btns.push({t:"🔄 刷新",f:friendsHome});
+  btns.push({t:"🔙 返回",f:accountHome});
+  render(html+(cloudMsg?'\n\n<span class="warn">'+cloudMsg+'</span>':''),btns);
+  cloudMsg='';
+ }).catch(function(e){
+  render('好友列表加载失败：'+e.message+'\n\n（检查 Supabase 地址/Key 与建表 SQL 是否已执行）',[{t:"🔄 重试",f:friendsHome},{t:"🔙 返回",f:accountHome}]);
+ });
+}
+
 /* ==================== 主菜单与设置 ==================== */
 function doUpdate(){
  try{saveGame();}catch(e){}
@@ -1051,6 +1387,7 @@ function showMainMenu(){
      S=newState();applyBgSetting();saveGame();mainMenu();
    }});
  }
+ buttons.push({t:accountLabel(),f:accountHome});
  buttons.push({t:"🏆 成就",f:showAchievements});
  buttons.push({t:"⚙️ 设置",f:showSettings});
  buttons.push({t:"🚪 退出游戏",f:tryExit});
@@ -1911,9 +2248,15 @@ function genOrder(){
  if(!c)return null;
  const owned=c.goods.filter(g=>(S.biz.inv[g]||0)>=10);
  if(!owned.length)return null;
+ // 只有能凑出「组合上限内至少一个单位」的货，才有资格出现在组合订单里
+ const comboCands=owned.filter(function(g){
+  const stock=S.biz.inv[g]||0;
+  const unit=orderUnit(stock);
+  return Math.min(stock,Math.floor(S.biz.cap*0.3/unit)*unit)>=unit;
+ });
  const picks=[owned[rnd(owned.length)]];
- if(owned.length>1&&rnd(100)<35){
-  const g2=owned[rnd(owned.length)];
+ if(comboCands.length>1&&rnd(100)<35){
+  const g2=comboCands[rnd(comboCands.length)];
   if(g2!==picks[0])picks.push(g2);
  }
  const o={goods:{},price:{},total:0};
@@ -3339,6 +3682,9 @@ try{
   showSplash();
   checkUpdate();
   setInterval(checkUpdate,300000);
+  cloudRestore().then(function(ok){
+   if(ok)cloudPresenceStart();
+  });
 }catch(e){
   showMainMenu();
 }
