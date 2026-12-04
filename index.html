@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>打工人生模拟器 · 最新版</title>
+</head>
+<body style="margin:0;background:#0b0f14;color:#a1d8b9;font-family:Consolas,'Courier New',monospace">
+<div id="boot" style="padding:28px;font-size:14px;line-height:1.9">
+  <div style="color:#87e0a8;font-size:18px;letter-spacing:2px">打工人生模拟器</div>
+  <div style="margin-top:10px">正在加载最新版本…</div>
+  <div id="msg" style="color:#5c7a68;font-size:12px;margin-top:8px">如果长时间没有反应，请刷新页面。</div>
+</div>
+<script>
+(function(){
+  var msg=document.getElementById('msg');
+  fetch('game.html?t='+Date.now(),{cache:'no-store'}).then(function(r){
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    return r.text();
+  }).then(function(html){
+    document.open();document.write(html);document.close();
+  }).catch(function(e){
+    msg.textContent='直连加载失败（'+e.message+'），正在尝试跳转到游戏文件…';
+    setTimeout(function(){location.replace('game.html?t='+Date.now());},400);
+  });
+})();
+</script>
+</body>
+</html>
