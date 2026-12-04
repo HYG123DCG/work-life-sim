@@ -6,7 +6,7 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>打工人生模拟器 v2.2.0</title>
+<title>打工人生模拟器 v2.2.1</title>
 <style>
   /* 基础动态渐变背景 */
   :root{--bg1:#0b0f14;--bg2:#131c26;--bg3:#1a2a2e;--bg4:#0f1c24;--bgFlat:#12161c}
@@ -51,12 +51,12 @@ body{background:linear-gradient(-45deg,var(--bg1),var(--bg2),var(--bg3),var(--bg
 <body>
 <div id="app"></div>
 <script>
-const VERSION='2.2.0';
-const SAVE_KEY='workLifeSave_v220';
+const VERSION='2.2.1';
+const SAVE_KEY='workLifeSave_v221';
 const UPDATE_URL='version.json';
 let UPDATE_INFO=null;
 // 已知历史存档键（即使浏览器不支持枚举，也能兜底读取）
-const OLD_SAVE_KEYS=['workLifeSave_v214','workLifeSave_v213','workLifeSave_v212','workLifeSave_v211','workLifeSave_v210','workLifeSave_v201','workLifeSave_v200','workLifeSave_v132','workLifeSave_v131','workLifeSave_v130','workLifeSave_v123','workLifeSave_v122'];
+const OLD_SAVE_KEYS=['workLifeSave_v220','workLifeSave_v214','workLifeSave_v213','workLifeSave_v212','workLifeSave_v211','workLifeSave_v210','workLifeSave_v201','workLifeSave_v200','workLifeSave_v132','workLifeSave_v131','workLifeSave_v130','workLifeSave_v123','workLifeSave_v122'];
 const LEGACY_KEYS=OLD_SAVE_KEYS;
 let MIGRATION_NOTICE=null;   // 首次自动升级时的提示，显示一次后清空
 
@@ -74,6 +74,15 @@ const THEMES={
 
 /* ==================== 更新公告 ==================== */
 const UPDATE_NOTES=[
+ {version:'2.2.1',date:'好友与平衡调整',items:[
+  '【修复】好友/账号界面不再显示当前存档状态栏；登录、退出或切换账号后回到主菜单，不会直接进入游戏',
+  '【修复】「立即上传存档」按钮无效（结果提示没有显示出来）',
+  '【调整】超级可怕事件的 1680 万改为不限期债务（不再触发强制执行）；触发时若总资产 ≥ 680 万，不会妻离子散，改为收到伴侣的鼓励信',
+  '【新增】主菜单顶部标语“创建文明游戏环境，杜绝数据篡改偷盗”',
+  '【新增】好友信息：点击好友可查看对方进度、身份、资产、伴侣（离线也能看），并可设置自己是否公开',
+  '【新增】成就「绝地翻盘」（超级可怕事件后还清债务）与「人生赢家」（120 个月内娶貌美 + 房产车产 200 万 + 总资产 2000 万）',
+  '【调整】购房购车后价格立即变动；相亲每月最多 3 次'
+ ]},
  {version:'2.2.0',date:'云端账号与好友',items:[
   '【新增】云存档：注册账号后自动上传存档，换设备登录即可读取；本地游玩无需重复登录（自动续期）',
   '【新增】好友系统：输入对方账号发送申请，对方同意后成为好友；可查看好友在线状态',
@@ -192,7 +201,9 @@ const ACH_LIST={
  miserable:{name:"💀 史上最悲惨的人",desc:"触发一次超级可怕事件"},
  boss:{name:"👑 老板",desc:"月薪达到 100,000 元"},
  work:{name:"🔨 勤奋使人进步",desc:"以「打工」身份累计赚到 8,800,000 元工资"},
- landlord:{name:"🏘️ 房产大亨",desc:"拥有 10 套市中心房产"}
+ landlord:{name:"🏘️ 房产大亨",desc:"拥有 10 套市中心房产"},
+ turnaround:{name:"🔥 绝地翻盘",desc:"遭遇超级可怕事件后，把 1680 万债务全部还清"},
+ winner:{name:"👑 人生赢家",desc:"120 个月内：娶到貌美妻子 + 房产车产合计 200 万 + 总资产 2000 万"}
 };
 
 /* ==================== 对象随机名字池（每种样貌 10 个） ==================== */
@@ -768,10 +779,10 @@ function newState(){return{
  lastParentTalk:null,lastSpringPartnerIdx:null,lastSkippedSpring:false,
  stockShares:0,stockPrice:1000,stockHoldMonths:0,workIncome:0,priceMod:genPriceMod(),
  debtMonths:0,bankrupt:false,
- biz:null,bizCooldown:0,loan:0,loanMonths:0,
+ biz:null,bizCooldown:0,loan:0,loanMonths:0,matchTries:0,
  affection:0,affGain:0,affMiss:0,affInteracted:false,
  settings:{superEvents:true,romance:true,dynamicBg:true,theme:'green'},
- achievements:{rich:false,beauty:false,old:false,lucky:false,miserable:false,boss:false,work:false,landlord:false},
+ achievements:{rich:false,beauty:false,old:false,lucky:false,miserable:false,boss:false,work:false,landlord:false,turnaround:false,winner:false},
  saveVer:VERSION,saveFrom:'',isMatchMade: false
 };}
 
@@ -952,6 +963,9 @@ function checkAchievements(){
  if(!S.achievements.boss && S.salary >= 100000){ S.achievements.boss=true; unlocked.push("👑 老板"); }
  if(!S.achievements.work && (S.workIncome||0) >= 8800000){ S.achievements.work=true; unlocked.push("🔨 勤奋使人进步"); }
  if(!S.achievements.landlord && (S.houses||[]).filter(h=>h==='市中心').length >= 10){ S.achievements.landlord=true; unlocked.push("🏘️ 房产大亨"); }
+ if(!S.achievements.turnaround && S.superDreadTriggered && (S.debtFree||0)<=0){ S.achievements.turnaround=true; unlocked.push("🔥 绝地翻盘"); }
+ if(!S.achievements.winner && S.totalMonths<=120 && S.partnerStage==='married' && S.partnerType==='貌美'
+    && (houseValue()+carValue())>=2000000 && totalAssets()>=20000000){ S.achievements.winner=true; unlocked.push("👑 人生赢家"); }
  
  if(unlocked.length>0){ 
    setTimeout(() => {
@@ -1095,10 +1109,11 @@ function cloudLogin(acc,pw){
  return cloudFetch('/auth/v1/token?grant_type=password',{method:'POST',noauth:true,body:{email:cloudEmail(acc),password:pw}})
   .then(function(d){
    cloudSetSession(d);
-   return cloudFetch('/rest/v1/players?id=eq.'+SESSION.uid+'&select=account,nickname').then(function(rows){
+   return cloudFetch('/rest/v1/players?id=eq.'+SESSION.uid+'&select=account,nickname,public_info,summary').then(function(rows){
     if(rows&&rows[0]){
      SESSION.account=rows[0].account;
      SESSION.nickname=rows[0].nickname;
+     SESSION.publicInfo=(rows[0].public_info!==false);
      cloudSaveSession();
     }
     return cloudTouchPlayer();
@@ -1119,7 +1134,7 @@ function cloudPush(){
  if(typeof S==='undefined'||!S)return Promise.resolve(false);
  return cloudFetch('/rest/v1/saves',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',
   body:{user_id:SESSION.uid,data:S,ver:VERSION,updated_at:new Date().toISOString()}})
-  .then(function(){try{localStorage.setItem('wlsSyncAt',String(Date.now()));}catch(e){}return true;})
+  .then(function(){try{localStorage.setItem('wlsSyncAt',String(Date.now()));}catch(e){}cloudSyncProfile();return true;})
   .catch(function(){return false;});
 }
 function cloudPull(){
@@ -1132,6 +1147,56 @@ function cloudScheduleSave(){
  if(!cloudReady()||!SESSION)return;
  try{clearTimeout(cloudTimer);}catch(e){}
  cloudTimer=setTimeout(function(){cloudPush();},2500);
+}
+function cloudSyncProfile(){
+ if(!SESSION||!SESSION.uid||typeof S==='undefined'||!S)return Promise.resolve();
+ const s={year:S.year,month:S.month,totalMonths:S.totalMonths,
+  job:S.biz?('创业：'+S.biz.tier):(S.job==='无业'?'无业':S.job),
+  assets:totalAssets(),
+  partner:S.partnerStage==='none'?null:{name:S.partnerName,type:S.partnerType,stage:S.partnerStage},
+  updated:Date.now()};
+ return cloudFetch('/rest/v1/players?id=eq.'+SESSION.uid,{method:'PATCH',prefer:'return=minimal',body:{summary:s}})
+  .catch(function(){});
+}
+function showModal(html){
+ const d=document.createElement('div');
+ d.id='wlsModal';
+ d.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;z-index:99999;padding:16px';
+ d.innerHTML='<div class="content-box" style="max-width:360px;background:#131c26;border:1px solid #87e0a8;line-height:1.8;font-size:13px">'+html+
+  '<div style="margin-top:14px;text-align:center"><button id="wlsModalClose">关闭</button></div></div>';
+ d.onclick=function(ev){if(ev.target===d)d.remove();};
+ document.body.appendChild(d);
+ const b=document.getElementById('wlsModalClose');
+ if(b)b.onclick=function(){d.remove();};
+}
+function friendInfo(p){
+ if(!p)return;
+ const name=p.nickname||p.account||'未知玩家';
+ if(p.public_info===false){
+  showModal('<b>'+name+'</b><br><span class="warn">该玩家未公开游玩信息</span>');
+  return;
+ }
+ const s=p.summary;
+ let html='<b style="color:#87e0a8">'+name+'</b>（'+p.account+'）<br>';
+ if(!s){
+  html+='<span class="hint">该玩家还没有上传过进度。</span>';
+ }else{
+  html+='进度：第 '+s.year+' 年 第 '+s.month+' 月（总第 '+((s.totalMonths||0)+1)+' 月）<br>';
+  html+='身份：'+s.job+'<br>';
+  html+='资产：'+num(s.assets)+' 元<br>';
+  if(s.partner)html+='伴侣：'+s.partner.name+'（'+s.partner.type+'·'+(s.partner.stage==='married'?'已婚':'交往中')+'）<br>';
+  else html+='伴侣：无<br>';
+  html+='<span style="color:#5c7a68;font-size:11px">更新于 '+agoText(s.updated?new Date(s.updated).toISOString():null)+'</span>';
+ }
+ showModal(html);
+}
+function togglePublic(){
+ if(!SESSION)return;
+ const v=!(SESSION.publicInfo!==false);
+ SESSION.publicInfo=v;cloudSaveSession();
+ cloudFetch('/rest/v1/players?id=eq.'+SESSION.uid,{method:'PATCH',prefer:'return=minimal',body:{public_info:v}})
+  .then(function(){cloudMsg=v?'已设为公开':'已设为不公开';accountHome();})
+  .catch(function(e){cloudMsg='设置失败：'+e.message;accountHome();});
 }
 function cloudFindPlayer(acc){
  return cloudFetch('/rest/v1/players?account=eq.'+encodeURIComponent(String(acc||'').toLowerCase())+'&select=id,account,nickname');
@@ -1155,7 +1220,7 @@ function cloudFriends(){
    });
    if(!ids.length)return {rows:rows,players:{}};
    var q=ids.join(',');
-   return cloudFetch('/rest/v1/players?id=in.('+q+')&select=id,account,nickname,last_seen').then(function(ps){
+   return cloudFetch('/rest/v1/players?id=in.('+q+')&select=id,account,nickname,last_seen,public_info,summary').then(function(ps){
     var map={};
     (ps||[]).forEach(function(p){map[p.id]=p;});
     return {rows:rows,players:map};
@@ -1195,47 +1260,51 @@ function accountLabel(){
  return '👤 未登录';
 }
 function accountHome(){
+ cloudMsg=cloudMsg||'';
  if(!cloudReady()){
-  render(`══════ 👤 账号 ══════
-云端功能未配置：需要在游戏里填入 Supabase 的 URL 与 anon key。
-
-不配置也能正常玩，只是没有云存档和好友。`,[{t:"🔙 返回",f:mainMenu}]);
+  renderMenu(`══════ 👤 账号 ══════\n云端功能未配置，不配置也能正常玩。`,[{t:"🔙 返回",f:showMainMenu}]);
   return;
  }
  if(!SESSION){
-  app.innerHTML=statusHTML()+
-  `<div class="content-box">══════ 👤 账号 ══════
-账号（小写字母/数字/下划线，3~20 位）：
-<input id="acc" type="text" maxlength="20" value="" style="width:160px">
-密码（至少 6 位）：
-<input id="pw" type="password" maxlength="32" value="" style="width:160px">
-昵称（注册时可填，可留空）：
-<input id="nick" type="text" maxlength="12" value="" style="width:160px">
+  app.innerHTML=`<div class="content-box" style="margin-top:5px;text-align:left">
+<div style="color:#e6c86e;text-align:center;margin-bottom:8px">══════ 👤 账号 ══════</div>
+账号（小写字母/数字/下划线，3~20 位）：<br><input id="acc" type="text" maxlength="20" value="" style="width:170px"><br>
+密码（至少 6 位）：<br><input id="pw" type="password" maxlength="32" value="" style="width:170px"><br>
+昵称（注册时可填，可留空）：<br><input id="nick" type="text" maxlength="12" value="" style="width:170px">
 ${cloudMsg?`<div style="color:#e8a76b;margin-top:8px">${cloudMsg}</div>`:''}
 <div style="color:#5c7a68;font-size:12px;margin-top:8px">注册后会自动把当前存档传到云端；不登录可以继续游客游玩。</div></div>
-  <div id="btns" style="margin-top:10px"></div>`+logHTML();
+<div id="btns" style="text-align:center;margin-top:10px"></div>`;
   const btns=$("btns");
-  const mk=(t,f)=>{const b=document.createElement("button");b.textContent=t;b.onclick=f;btns.appendChild(b);};
+  const mk=(t,f)=>{const b=document.createElement("button");b.textContent=t;b.onclick=f;b.style.display="block";b.style.width="100%";b.style.maxWidth="300px";b.style.margin="6px auto";btns.appendChild(b);};
   mk("🔐 登录",doCloudLogin);
   mk("✨ 注册",doCloudSignup);
-  mk("🚶 游客游玩",()=>{cloudMsg='';mainMenu();});
-  mk("🔙 返回",()=>{cloudMsg='';mainMenu();});
+  mk("🚶 游客游玩",()=>{cloudMsg='';showMainMenu();});
+  mk("🔙 返回",()=>{cloudMsg='';showMainMenu();});
+  cloudMsg='';
   return;
  }
  const syncAt=(function(){try{return Number(localStorage.getItem('wlsSyncAt'))||0;}catch(e){return 0;}})();
- render(`══════ 👤 账号 ══════
-账号：${SESSION.account}
+ const pub=(SESSION.publicInfo!==false);
+ renderMenu(`══════ 👤 账号 ══════
+账号：<span class="good">${SESSION.account}</span>
 昵称：${SESSION.nickname||'(未设置)'}
 状态：已登录（自动续期，无需反复登录）
-上次云同步：${syncAt?new Date(syncAt).toLocaleString('zh-CN'):'还没有'}
+云同步：${syncAt?new Date(syncAt).toLocaleString('zh-CN'):'还没有'}
+游玩信息：${pub?'公开':'不公开'}
+${cloudMsg?`<div style="color:#e8a76b;margin-top:6px">${cloudMsg}</div>`:''}
 
-好友需要通过「账号」来添加：把上面的账号发给对方即可。`,[
-  {t:"⬆️ 立即上传存档",f:()=>{cloudMsg='';accountHome();cloudPush().then(function(ok){cloudMsg=ok?'上传成功':'上传失败';accountHome();});}},
+把账号发给对方，对方才能加你。`,[
+  {t:"⬆️ 立即上传存档",f:()=>{
+    cloudMsg='上传中…';accountHome();
+    cloudPush().then(function(ok){cloudMsg=ok?'✅ 已上传到云端':'❌ 上传失败，请检查网络';accountHome();});
+  }},
   {t:"⬇️ 从云端读取",f:cloudCompare},
   {t:"👥 好友",f:friendsHome},
-  {t:"🚪 退出登录",f:()=>{SESSION=null;cloudSaveSession();cloudMsg='已退出';accountHome();}},
-  {t:"🔙 返回",f:mainMenu}
+  {t:pub?"🔒 不公开游玩信息":"🔓 公开游玩信息",f:togglePublic},
+  {t:"🚪 退出登录",f:()=>{SESSION=null;cloudSaveSession();S=null;cloudMsg='';showMainMenu();}},
+  {t:"🔙 返回",f:()=>{cloudMsg='';showMainMenu();}}
  ]);
+ cloudMsg='';
 }
 function doCloudLogin(){
  const acc=($("acc").value||'').trim().toLowerCase();
@@ -1255,14 +1324,14 @@ function doCloudSignup(){
  cloudMsg='注册中…';accountHome();
  cloudSignup(acc,pw,nick||acc).then(function(){
   cloudMsg='';
-  cloudPush().then(function(){accountHome();});
+  cloudPush().then(function(){showMainMenu();});
  }).catch(function(e){cloudMsg='注册失败：'+e.message;accountHome();});
 }
 function cloudCompare(){
  if(!SESSION){accountHome();return;}
  cloudPull().then(function(row){
   if(!row){
-   cloudPush().then(function(ok){cloudMsg=ok?'云端还没有存档，已上传当前进度':'上传失败';accountHome();});
+   cloudPush().then(function(ok){cloudMsg=ok?'云端还没有存档，已上传当前进度':'上传失败';showMainMenu();});
    return;
   }
   const remoteTime=Date.parse(row.updated_at)||0;
@@ -1272,15 +1341,15 @@ function cloudCompare(){
 本地存档：${S?('第 '+S.year+' 年 '+S.month+' 月 · 总第 '+(S.totalMonths+1)+' 月'):'无'}（${localTime?new Date(localTime).toLocaleString('zh-CN'):'未保存过'}）
 云端存档：${remoteHas?('第 '+row.data.year+' 年 '+row.data.month+' 月 · 总第 '+(row.data.totalMonths+1)+' 月'):'无'}（${remoteTime?new Date(remoteTime).toLocaleString('zh-CN'):'未知'}）
 
-选择要保留的版本：`,[
+选择要保留的版本（选完会回到主菜单）：`,[
    {t:"⬇️ 用云端覆盖本地",f:()=>{
      if(!row.data){cloudMsg='云端没有有效存档';accountHome();return;}
      S=normalizeSave(row.data);
      saveGame();
      cloudMsg='已读取云端存档';
-     mainMenu();
+     showMainMenu();
    }},
-   {t:"⬆️ 用本地覆盖云端",f:()=>{cloudPush().then(function(ok){cloudMsg=ok?'已上传本地存档':'上传失败';accountHome();});}},
+   {t:"⬆️ 用本地覆盖云端",f:()=>{cloudPush().then(function(ok){cloudMsg=ok?'已上传本地存档':'上传失败';showMainMenu();});}},
    {t:"🔙 返回",f:accountHome}
   ]);
  });
@@ -1302,18 +1371,17 @@ function friendsHome(){
 我的账号：<span class="good">${SESSION.account}</span>（把它发给对方，对方才能加你）
 
 `;
-  if(incoming.length){
-   html+='📥 待处理申请：\n';
-   incoming.forEach(function(f){html+='　'+pname(f.requester)+'\n';});
-  }
   if(friends.length){
-   html+='\n✅ 好友：\n';
+   html+='✅ 好友（点下方按钮查看对方信息）：\n';
    friends.forEach(function(f){
     const other=(f.requester===SESSION.uid)?f.addressee:f.requester;
     const p=map[other]||{};
-    const on=isOnline(p);
-    html+='　'+(on?'🟢 在线':'⚪ 离线')+'　'+pname(other)+'　最后活跃：'+agoText(p.last_seen)+'\n';
+    html+='　'+(isOnline(p)?'🟢 在线':'⚪ 离线')+'　'+pname(other)+'　最后活跃：'+agoText(p.last_seen)+'\n';
    });
+  }
+  if(incoming.length){
+   html+='\n📥 待处理申请：\n';
+   incoming.forEach(function(f){html+='　'+pname(f.requester)+'\n';});
   }
   if(outgoing.length){
    html+='\n📤 已发送（等待对方同意）：\n';
@@ -1322,6 +1390,11 @@ function friendsHome(){
   if(!incoming.length&&!friends.length&&!outgoing.length)html+='还没有好友，先添加一个吧。';
   html+='\n\n添加好友：<input id="facc" type="text" maxlength="20" value="" style="width:140px">';
   const btns=[];
+  friends.forEach(function(f){
+   const other=(f.requester===SESSION.uid)?f.addressee:f.requester;
+   const p=map[other]||{};
+   if(p)btns.push({t:(isOnline(p)?'🟢':'⚪')+' '+(p.nickname||p.account||'未知')+'（'+p.account+'）',f:()=>friendInfo(p)});
+  });
   btns.push({t:"➕ 发送申请",f:()=>{
    const acc=($("facc").value||'').trim().toLowerCase();
    if(!acc){cloudMsg='请输入对方账号';friendsHome();return;}
@@ -1340,10 +1413,10 @@ function friendsHome(){
   }
   btns.push({t:"🔄 刷新",f:friendsHome});
   btns.push({t:"🔙 返回",f:accountHome});
-  render(html+(cloudMsg?'\n\n<span class="warn">'+cloudMsg+'</span>':''),btns);
+  renderMenu(html+(cloudMsg?'\n\n<span class="warn">'+cloudMsg+'</span>':''),btns);
   cloudMsg='';
  }).catch(function(e){
-  render('好友列表加载失败：'+e.message+'\n\n（检查 Supabase 地址/Key 与建表 SQL 是否已执行）',[{t:"🔄 重试",f:friendsHome},{t:"🔙 返回",f:accountHome}]);
+  renderMenu('好友列表加载失败：'+e.message+'\n\n（检查 Supabase 配置与建表/授权 SQL）',[{t:"🔄 重试",f:friendsHome},{t:"🔙 返回",f:accountHome}]);
  });
 }
 
@@ -1399,6 +1472,7 @@ function showMainMenu(){
    MIGRATION_NOTICE=null;
  }
  let title = `<div style="padding:10px 0 0 0">
+   <div style="color:#5c7a68;font-size:11px;letter-spacing:1px;margin-bottom:6px">创建文明游戏环境，杜绝数据篡改偷盗</div>
    <div style="position:relative;display:inline-block">
      <h1 style="color:#87e0a8;font-size:22px;letter-spacing:1px;margin:0 0 4px;text-shadow:0 0 8px rgba(135,224,168,0.3);white-space:nowrap">打工人生模拟器</h1>
      <span class="splash-txt">创业来袭1.0！</span>
@@ -1564,6 +1638,7 @@ function buyHouse(type){
  const price=curPrice('house',type);
  if(S.money<price){render(`钱不够，需要 ${num(price)} 元，你只有 ${num(S.money)} 元。`,[{t:"返回购物",f:shopMenu}]);return;}
  S.money-=price;S.houses.push(type);say(`购买房产：${type}，花费 ${num(price)} 元`);
+ S.priceMod.house[type]=0.7+Math.random()*0.6;
  checkAchievements(); saveGame();
  render(`你购买了「${type}」房产，花费 ${num(price)} 元。\n水电费永久变为200-1000元。\n📦 总资产：${num(totalAssets())} 元`,[{t:"继续购物",f:shopMenu},{t:"返回主菜单",f:mainMenu}]);
 }
@@ -1571,6 +1646,7 @@ function buyCar(type){
  const price=curPrice('car',type);
  if(S.money<price){render(`钱不够，需要 ${num(price)} 元，你只有 ${num(S.money)} 元。`,[{t:"返回购物",f:shopMenu}]);return;}
  S.money-=price;S.cars.push(type);say(`购买车产：${type}，花费 ${num(price)} 元`);
+ S.priceMod.car[type]=0.7+Math.random()*0.6;
  checkAchievements(); saveGame();
  render(`你购买了「${type}」车，花费 ${num(price)} 元。\n每月额外结算油费保养100-500元。\n📦 总资产：${num(totalAssets())} 元`,[{t:"继续购物",f:shopMenu},{t:"返回主菜单",f:mainMenu}]);
 }
@@ -2677,13 +2753,19 @@ function genDowry(){if(rnd(100)<80)return(rnd(17)+1)*50000;return rnd(830001)+50
 
 function matchmakingMenu(){
  if(S.partnerStage!=='none'){render("你已经有伴侣了，不能再相亲。",[{t:"返回",f:mainMenu}]);return;}
+ const used=S.matchTries||0;
+ if(used>=3){render('本月相亲次数已用完（3/3），下个月再来吧。',[{t:"返回",f:mainMenu}]);return;}
  render(`══════ ❤️ 相亲 ══════
 相亲成功率：${getMatchRate()}%（基础20% + 房产${houseBonus()}% + 车产${carBonus()}%）
 资产影响力：${assetScore()}/60（越高越容易遇到好看的對象）
-相亲不消耗时间。`,[{t:"开始相亲",f:doMatch},{t:"返回",f:mainMenu}]);
+本月相亲次数：${used}/3（相亲不消耗时间）
+
+剩余 ${3-used} 次机会。`,[{t:"开始相亲",f:doMatch},{t:"返回",f:mainMenu}]);
 }
 function doMatch(){
  if(S.partnerStage!=='none'){mainMenu();return;}
+ if((S.matchTries||0)>=3){render('本月相亲次数已用完（3/3），下个月再来吧。',[{t:"返回",f:mainMenu}]);return;}
+ S.matchTries=(S.matchTries||0)+1;
  if(rnd(100)<getMatchRate()){
    const type=pickPartnerType();
    S.tempMatch={type,dowry:genDowry(),months:12+rnd(13)};
@@ -2857,12 +2939,23 @@ function clearPartner(){
 }
 
 /* ==================== 超级事件与随机事件 ==================== */
+const DREAD_LETTERS={
+ '貌美':'别怕，钱没了可以再挣，房子没了可以再买，我还在。这些年你为这个家拼过命，我都看在眼里。债我们一起还，慢慢来，我不走，你也别垮，好吗？',
+ '平庸':'这事怪不了你，谁都有看走眼的时候。日子还得过，孩子还得养，债我们一起扛。你别一个人闷着，有什么打算跟我说，我不走。',
+ '不好看':'行了别哭了，哭能把钱哭回来？债是你的也是我的，我不管你这辈子还不还得完，反正我先把话说在这儿：我不走，你少给我胡思乱想。',
+ '丑陋':'你别看我不吭声，我心里有数。这些年你对我好，我记着。债多人不散，我陪你，哪怕吃糠咽菜，我也认了，你别赶我走。'
+};
 function superDread(){
  S.debtFree+=16800000;
  S.superDreadTriggered = true;
- let out=`<span class="super">══════ 超级可怕事件：巨额债务妻离子散 ══════</span>
-你轻信了一个所谓"稳赚不赔"的大项目，结果对方卷款跑路，你背上了 <span class="bad">1680万</span> 的巨额债务（免息）。`;
- if(S.partnerStage!=='none'){
+ const safe=(typeof totalAssets==='function')&&(totalAssets()>=6800000);
+ let out=`<span class="super">══════ 超级可怕事件：巨额债务 ══════</span>
+你轻信了一个所谓“稳赚不赔”的大项目，结果对方卷款跑路，你背上了 <span class="bad">1680 万</span> 的巨额债务（免息、不限期，不会因此被强制执行）。`;
+ if(S.partnerStage!=='none'&&safe){
+   const nm=S.partnerName,type=S.partnerType;
+   const letter=DREAD_LETTERS[type]||DREAD_LETTERS['平庸'];
+   out+=`\n\n「${nm}」没有离开。她把一封信放在桌上：\n<span class="line">「${letter}」</span>\n\n（总资产够厚，家没有散。）`;
+ }else if(S.partnerStage!=='none'){
    const nm=S.partnerName,type=S.partnerType;
    const line=SUPER_BREAKUP_LINES[type];
    out+=`\n\n「${nm}」沉默了很久，最终红着眼眶对你说：\n<span class="line">「${line}」</span>\n\n她转身离去，再也没有回头。`;
@@ -3159,6 +3252,7 @@ function settleBase(){
   S.biz.demand=rollDemand();
   S.biz.prodUsed=0;
  }
+ S.matchTries=0;
  if(S.bizCooldown>0)S.bizCooldown--;
 
  if(S.job==='打工'&&rnd(100)<20){S.salary+=500;out.push(`📈 【加薪】月薪 +500 元，现在 ${num(S.salary)} 元`);}
