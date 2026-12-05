@@ -6,7 +6,7 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>打工人生模拟器 v2.3.0</title>
+<title>打工人生模拟器 v2.3.1</title>
 <style>
   /* 基础动态渐变背景 */
   :root{--bg1:#0b0f14;--bg2:#131c26;--bg3:#1a2a2e;--bg4:#0f1c24;--bgFlat:#12161c}
@@ -51,12 +51,12 @@ body{background:linear-gradient(-45deg,var(--bg1),var(--bg2),var(--bg3),var(--bg
 <body>
 <div id="app"></div>
 <script>
-const VERSION='2.3.0';
-const SAVE_KEY='workLifeSave_v230';
+const VERSION='2.3.1';
+const SAVE_KEY='workLifeSave_v231';
 const UPDATE_URL='version.json';
 let UPDATE_INFO=null;
 // 已知历史存档键（即使浏览器不支持枚举，也能兜底读取）
-const OLD_SAVE_KEYS=['workLifeSave_v222','workLifeSave_v221','workLifeSave_v220','workLifeSave_v214','workLifeSave_v213','workLifeSave_v212','workLifeSave_v211','workLifeSave_v210','workLifeSave_v201','workLifeSave_v200','workLifeSave_v132','workLifeSave_v131','workLifeSave_v130','workLifeSave_v123','workLifeSave_v122'];
+const OLD_SAVE_KEYS=['workLifeSave_v230','workLifeSave_v222','workLifeSave_v221','workLifeSave_v220','workLifeSave_v214','workLifeSave_v213','workLifeSave_v212','workLifeSave_v211','workLifeSave_v210','workLifeSave_v201','workLifeSave_v200','workLifeSave_v132','workLifeSave_v131','workLifeSave_v130','workLifeSave_v123','workLifeSave_v122'];
 const LEGACY_KEYS=OLD_SAVE_KEYS;
 let MIGRATION_NOTICE=null;   // 首次自动升级时的提示，显示一次后清空
 
@@ -74,6 +74,10 @@ const THEMES={
 
 /* ==================== 更新公告 ==================== */
 const UPDATE_NOTES=[
+ {version:'2.3.1',date:'日常互动加厚',items:[
+  '【扩充】伴侣日常互动：每一条回应都重写到 50 字以上，婚前婚后共 1440 条',
+  '【调整】保留四种长相的语气差异：貌美软、平庸实、不好看冲、丑陋怯'
+ ]},
  {version:'2.3.0',date:'丰富情感（文本大扩容）',items:[
   '【新增】文本档案 texts.json：伴侣互动、春节互动、事件文案全部外置，云端加载，方便随时扩写',
   '【扩充】伴侣互动：每种长相 × 婚前/婚后各 30 段，每段 2 个分支、每个分支 3 种随机回应；场景 50 字以上，回应 30 字以上',
