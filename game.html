@@ -1050,6 +1050,7 @@ const SESSION_KEY='wlsSession_v1';
 let SESSION=null;
 let cloudTimer=null;
 let cloudMsg='';
+let cloudNotice='';
 let presenceTimer=null;
 
 function cloudReady(){return !!(CLOUD.on&&CLOUD.url&&CLOUD.key);}
@@ -1392,6 +1393,7 @@ function accountHomeRender(slots){
 状态：已登录（自动续期，无需反复登录）
 云同步：${syncAt?new Date(syncAt).toLocaleString('zh-CN'):'还没有'}
 ${cloudMsg?`<div style="color:#e8a76b;margin-top:6px">${cloudMsg}</div>`:''}
+${cloudNotice?`<div style="color:#87e0a8;margin-top:6px">${cloudNotice}</div>`:''}
 
 ${slotText}
 上传会把「本机当前存档」写进对应槽；读取会用该槽覆盖本机存档。
@@ -1399,14 +1401,17 @@ ${slotText}
  cloudMsg='';
 }
 function doUploadSlot(n){
- if(!S){cloudMsg='本机还没有存档：先「继续上次游戏」或读取一个云存档，再上传';accountHome();return;}
+ if(!S){cloudNotice='';cloudMsg='本机还没有存档：先「继续上次游戏」或读取一个云存档，再上传';accountHome();return;}
+ cloudNotice='';
  cloudMsg='上传中…';accountHomeRender(SLOT_CACHE);
  cloudPush(n).then(function(){
   setCloudSlot(n);
-  cloudMsg='✅ 已上传到存档'+n+'（之后自动保存到存档'+n+'）';
+  cloudMsg='';
+  cloudNotice='✅ 已上传到存档'+n+'（之后自动保存到存档'+n+'）';
   SLOT_CACHE=null;accountHome();
  }).catch(function(e){
-  cloudMsg='❌ 上传失败：'+((e&&e.message)||'未知错误');
+  cloudMsg='';
+  cloudNotice='❌ 上传失败：'+((e&&e.message)||'未知错误');
   SLOT_CACHE=null;accountHome();
  });
 }
@@ -1435,6 +1440,7 @@ function doReadSlot(n){
  });
 }
 function loginPage(){
+ cloudNotice='';
  app.innerHTML=`<div class="content-box" style="margin-top:5px">
 <div style="color:#e6c86e;text-align:center;margin-bottom:6px">══════ 🔐 登录 ══════</div>
 ${formInput('acc','账号：','text',LAST_ACC)}
@@ -1450,6 +1456,7 @@ ${cloudMsg?`<div style="color:#e8a76b;margin-top:8px">${cloudMsg}</div>`:''}
  cloudMsg='';
 }
 function registerPage(){
+ cloudNotice='';
  app.innerHTML=`<div class="content-box" style="margin-top:5px">
 <div style="color:#e6c86e;text-align:center;margin-bottom:6px">══════ ✨ 注册 ══════</div>
 ${formInput('acc','账号（小写字母/数字/下划线，3~20 位）：','text',LAST_ACC)}
@@ -1496,6 +1503,7 @@ function doCloudSignup(){
 }
 
 function friendsHome(){
+ cloudNotice='';
  if(!SESSION){accountHome();return;}
  return cloudFriends().then(function(res){
   const rows=res.rows||[],map=res.players||{};
@@ -1587,6 +1595,7 @@ function checkUpdate(){
  }catch(e){}
 }
 function showMainMenu(){
+ cloudNotice='';
  const saved=loadGame();
  const buttons=[];
  if(saved){
