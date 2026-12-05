@@ -988,7 +988,7 @@ function checkAchievements(){
 }
 
 /* ==================== 渲染基础 ==================== */
-function logHTML(){return `<div class="log-box">`+S.log.slice(-6).join("\n")+`</div>`;}
+function logHTML(){if(!S||!S.log)return "";return `<div class="log-box">`+S.log.slice(-6).join("\n")+`</div>`;}
 function statusHTML(){
  if(!S||S.gameOver)return '';
  const jobLine=S.biz?`身份：🏢 老板（${S.biz.name||'未命名公司'}·${S.biz.tier}）　生产力 ${bizPower()}　影响力 ${S.biz.influence||0}`
@@ -1017,13 +1017,16 @@ ${partnerLine}
 
 
 // 游戏内通用渲染（带状态栏）
+let PAGE_TOKEN=0;
 function render(content,buttons){
+ PAGE_TOKEN++;
  app.innerHTML=statusHTML() + `<div class="content-box">` + content + `</div>` + `<div id="btns" style="margin-top:5px"></div>` + logHTML();
  const btns=$("btns");
  (buttons||[]).forEach(b=>{const el=document.createElement("button");el.textContent=b.t;el.onclick=b.f;btns.appendChild(el);});
 }
 // 菜单通用渲染（无状态栏，紧凑排版）
 function renderMenu(content, buttons){
+ PAGE_TOKEN++;
  app.innerHTML=`<div class="content-box" style="margin-top:5px;text-align:center">` + content + `</div>` + `<div id="btns" style="text-align:center;margin-top:10px"></div>`;
  const btns=$("btns");
  (buttons||[]).forEach(b=>{
@@ -1134,19 +1137,40 @@ function cloudRestore(){
   .then(function(d){cloudSetSession(d);return true;})
   .catch(function(){SESSION=null;cloudSaveSession();return false;});
 }
-function cloudPush(){
+function cloudSlot(){try{return Number(localStorage.getItem('wlsSlot'))===2?2:1;}catch(e){return 1;}}
+function setCloudSlot(n){try{localStorage.setItem('wlsSlot',String(n));}catch(e){}}
+function cloudPush(slot){
  if(!SESSION||!SESSION.uid)return Promise.resolve(false);
  if(typeof S==='undefined'||!S)return Promise.resolve(false);
+ const n=(slot===2?2:(slot===1?1:cloudSlot()));
  return cloudFetch('/rest/v1/saves',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',
-  body:{user_id:SESSION.uid,data:S,ver:VERSION,updated_at:new Date().toISOString()}})
+  body:{user_id:SESSION.uid,slot:n,data:S,ver:VERSION,updated_at:new Date().toISOString()}})
   .then(function(){try{localStorage.setItem('wlsSyncAt',String(Date.now()));}catch(e){}cloudSyncProfile();return true;})
-  .catch(function(){return false;});
+  .catch(function(){
+   // 兼容还没执行双槽迁移的旧表（没有 slot 列）
+   return cloudFetch('/rest/v1/saves',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',
+    body:{user_id:SESSION.uid,data:S,ver:VERSION,updated_at:new Date().toISOString()}})
+    .then(function(){try{localStorage.setItem('wlsSyncAt',String(Date.now()));}catch(e){}cloudSyncProfile();return true;})
+    .catch(function(){return false;});
+  });
 }
-function cloudPull(){
+function cloudPullSlot(n){
  if(!SESSION||!SESSION.uid)return Promise.resolve(null);
- return cloudFetch('/rest/v1/saves?user_id=eq.'+SESSION.uid+'&select=data,updated_at,ver')
+ return cloudFetch('/rest/v1/saves?user_id=eq.'+SESSION.uid+'&slot=eq.'+n+'&select=data,updated_at,ver')
   .then(function(rows){return rows&&rows[0]?rows[0]:null;})
-  .catch(function(){return null;});
+  .catch(function(){
+   if(n!==1)return null;
+   return cloudFetch('/rest/v1/saves?user_id=eq.'+SESSION.uid+'&select=data,updated_at,ver')
+    .then(function(rows){return rows&&rows[0]?rows[0]:null;})
+    .catch(function(){return null;});
+  });
+}
+function cloudPull(){return cloudPullSlot(cloudSlot());}
+function cloudSlotList(){
+ if(!SESSION||!SESSION.uid)return Promise.resolve([]);
+ return cloudFetch('/rest/v1/saves?user_id=eq.'+SESSION.uid+'&select=slot,data,updated_at,ver')
+  .then(function(rows){return rows||[];})
+  .catch(function(){return [];});
 }
 function cloudScheduleSave(){
  if(!cloudReady()||!SESSION)return;
@@ -1277,6 +1301,7 @@ function cloudErrMsg(e){
 function formInput(id,label,type,value){
  return `<div style="margin-top:10px">${label}<br><input id="${id}" type="${type||'text'}" maxlength="${type==='password'?32:20}" value="${value||''}" style="width:180px"></div>`;
 }
+let SLOT_CACHE=null;
 function accountHome(){
  cloudMsg=cloudMsg||'';
  if(!cloudReady()){
@@ -1298,28 +1323,86 @@ function accountHome(){
   ]);
   return;
  }
+ accountHomeRender(SLOT_CACHE);
+ const _tok=PAGE_TOKEN;
+ cloudSlotList().then(function(list){
+  if(PAGE_TOKEN!==_tok)return;
+  SLOT_CACHE=list;accountHomeRender(list);
+ });
+}
+function accountHomeRender(slots){
  const syncAt=(function(){try{return Number(localStorage.getItem('wlsSyncAt'))||0;}catch(e){return 0;}})();
+ const cur=cloudSlot();
  const pub=(SESSION.publicInfo!==false);
+ let slotText='';
+ if(slots===null){
+  slotText='📦 存档1：读取中…\n📦 存档2：读取中…\n';
+ }else{
+  [1,2].forEach(function(n){
+   let r=null;
+   (slots||[]).forEach(function(x){if(Number(x.slot)===n)r=x;});
+   if(r&&r.data){
+    const d=r.data;
+    let when='';
+    try{when=new Date(r.updated_at).toLocaleString('zh-CN');}catch(e){}
+    slotText+='📦 存档'+n+'：第 '+(d.year||1)+' 年 '+(d.month||1)+' 月（总第 '+(((d.totalMonths||0)+1))+' 月）'+(when?' · '+when:'')+(n===cur?'　← 自动保存':'')+'\n';
+   }else{
+    slotText+='📦 存档'+n+'：空'+(n===cur?'　← 自动保存':'')+'\n';
+   }
+  });
+ }
+ const btns=[];
+ btns.push({t:"⬆️ 上传到存档1",f:()=>doUploadSlot(1)});
+ btns.push({t:"⬆️ 上传到存档2",f:()=>doUploadSlot(2)});
+ if(slots&&slots.some(x=>Number(x.slot)===1&&x.data))btns.push({t:"⬇️ 读取存档1",f:()=>doReadSlot(1)});
+ if(slots&&slots.some(x=>Number(x.slot)===2&&x.data))btns.push({t:"⬇️ 读取存档2",f:()=>doReadSlot(2)});
+ btns.push({t:"👥 好友",f:friendsHome});
+ btns.push({t:pub?"🔒 不公开游玩信息":"🔓 公开游玩信息",f:togglePublic});
+ btns.push({t:"🚪 退出登录",f:()=>{SESSION=null;cloudSaveSession();S=null;cloudMsg='';SLOT_CACHE=null;showMainMenu();}});
+ btns.push({t:"🔙 返回",f:()=>{cloudMsg='';showMainMenu();}});
  renderMenu(`══════ 👤 账号 ══════
 账号：<span class="good">${SESSION.account}</span>
 昵称：${SESSION.nickname||'(未设置)'}
 状态：已登录（自动续期，无需反复登录）
 云同步：${syncAt?new Date(syncAt).toLocaleString('zh-CN'):'还没有'}
-游玩信息：${pub?'公开':'不公开'}
 ${cloudMsg?`<div style="color:#e8a76b;margin-top:6px">${cloudMsg}</div>`:''}
 
-把账号发给对方，对方才能加你。`,[
-  {t:"⬆️ 立即上传存档",f:()=>{
-    cloudMsg='上传中…';accountHome();
-    cloudPush().then(function(ok){cloudMsg=ok?'✅ 已上传到云端':'❌ 上传失败，请检查网络';accountHome();});
-  }},
-  {t:"⬇️ 从云端读取",f:cloudCompare},
-  {t:"👥 好友",f:friendsHome},
-  {t:pub?"🔒 不公开游玩信息":"🔓 公开游玩信息",f:togglePublic},
-  {t:"🚪 退出登录",f:()=>{SESSION=null;cloudSaveSession();S=null;cloudMsg='';showMainMenu();}},
-  {t:"🔙 返回",f:()=>{cloudMsg='';showMainMenu();}}
- ]);
+${slotText}
+上传会把「本机当前存档」写进对应槽；读取会用该槽覆盖本机存档。
+之后自动保存会跟随你最后一次上传/读取的槽位。` ,btns);
  cloudMsg='';
+}
+function doUploadSlot(n){
+ cloudMsg='上传中…';accountHomeRender(SLOT_CACHE);
+ cloudPush(n).then(function(ok){
+  if(ok)setCloudSlot(n);
+  cloudMsg=ok?('✅ 已上传到存档'+n+'（之后自动保存到存档'+n+'）'):'❌ 上传失败，请检查网络';
+  SLOT_CACHE=null;accountHome();
+ });
+}
+function doReadSlot(n){
+ cloudMsg='读取中…';accountHomeRender(SLOT_CACHE);
+ cloudPullSlot(n).then(function(row){
+  SLOT_CACHE=null;
+  if(!row||!row.data){cloudMsg='存档'+n+'是空的';accountHome();return;}
+  const d=row.data;
+  let when='';
+  try{when=new Date(row.updated_at).toLocaleString('zh-CN');}catch(e){}
+  renderMenu(`══════ ☁️ 读取存档${n} ══════
+云端存档：第 ${d.year||1} 年 ${d.month||1} 月（总第 ${((d.totalMonths||0)+1)} 月）
+更新时间：${when}
+
+读取后会覆盖本机当前存档，确定吗？`,[
+   {t:"⬇️ 确定读取",f:()=>{
+     S=normalizeSave(d);
+     setCloudSlot(n);
+     saveGame();
+     cloudMsg='';
+     showMainMenu();
+   }},
+   {t:"🔙 取消",f:()=>{cloudMsg='';accountHome();}}
+  ]);
+ });
 }
 function loginPage(){
  app.innerHTML=`<div class="content-box" style="margin-top:5px">
@@ -1344,7 +1427,7 @@ ${formInput('pw','密码（至少 6 位，区分大小写）：','password','')}
 ${formInput('pw2','再输一次密码：','password','')}
 ${formInput('nick','昵称（可留空，最多 12 字）：','text','')}
 ${cloudMsg?`<div style="color:#e8a76b;margin-top:8px">${cloudMsg}</div>`:''}
-<div style="color:#5c7a68;font-size:12px;margin-top:8px">注册后会自动把当前存档上传到云端。<br>没有邮箱找回功能，密码请自己记牢。</div></div>
+<div style="color:#5c7a68;font-size:12px;margin-top:8px">注册后会自动把当前存档上传到「存档1」。<br>没有邮箱找回功能，密码请自己记牢。</div></div>
 <div id="btns" style="text-align:center;margin-top:10px"></div>`;
  const btns=$("btns");
  const mk=(t,f)=>{const b=document.createElement("button");b.textContent=t;b.onclick=f;b.style.display="block";b.style.width="100%";b.style.maxWidth="300px";b.style.margin="6px auto";btns.appendChild(b);};
@@ -1361,7 +1444,7 @@ function doCloudLogin(){
  if(!/^[a-z0-9_]{3,20}$/.test(acc)){cloudMsg='账号只能用小写字母/数字/下划线，3~20 位';loginPage();return;}
  if(pw.length<6){cloudMsg='密码至少 6 位';loginPage();return;}
  cloudMsg='登录中…';loginPage();
- cloudLogin(acc,pw).then(function(){cloudMsg='';cloudCompare();})
+ cloudLogin(acc,pw).then(function(){cloudMsg='';SLOT_CACHE=null;accountHome();})
   .catch(function(e){cloudMsg='登录失败：'+cloudErrMsg(e);loginPage();});
 }
 function doCloudSignup(){
@@ -1377,39 +1460,11 @@ function doCloudSignup(){
  cloudMsg='注册中…';registerPage();
  cloudSignup(acc,pw,nick||acc).then(function(){
   cloudMsg='';
-  cloudPush().then(function(){showMainMenu();});
+  setCloudSlot(1);
+  cloudPush(1).then(function(){SLOT_CACHE=null;showMainMenu();});
  }).catch(function(e){cloudMsg='注册失败：'+cloudErrMsg(e);registerPage();});
 }
 
-function cloudCompare(){
- if(!SESSION){accountHome();return;}
- cloudPull().then(function(row){
-  if(!row){
-   cloudPush().then(function(ok){cloudMsg=ok?'云端还没有存档，已上传当前进度':'上传失败';showMainMenu();});
-   return;
-  }
-  const remoteTime=Date.parse(row.updated_at)||0;
-  const localTime=(S&&S.saveTime)||0;
-  const remoteHas=row.data&&row.data.totalMonths>=0;
-  render(`══════ ☁️ 云存档 ══════
-本地存档：${S?('第 '+S.year+' 年 '+S.month+' 月 · 总第 '+(S.totalMonths+1)+' 月'):'无'}（${localTime?new Date(localTime).toLocaleString('zh-CN'):'未保存过'}）
-云端存档：${remoteHas?('第 '+row.data.year+' 年 '+row.data.month+' 月 · 总第 '+(row.data.totalMonths+1)+' 月'):'无'}（${remoteTime?new Date(remoteTime).toLocaleString('zh-CN'):'未知'}）
-
-选择要保留的版本（选完会回到主菜单）：`,[
-   {t:"⬇️ 用云端覆盖本地",f:()=>{
-     if(!row.data){cloudMsg='云端没有有效存档';accountHome();return;}
-     S=normalizeSave(row.data);
-     saveGame();
-     cloudMsg='已读取云端存档';
-     showMainMenu();
-   }},
-   {t:"⬆️ 用本地覆盖云端",f:()=>{cloudPush().then(function(ok){cloudMsg=ok?'已上传本地存档':'上传失败';showMainMenu();});}},
-   {t:"🔙 返回",f:accountHome}
-  ]);
- });
-}
-
-/* ---------- 好友界面 ---------- */
 function friendsHome(){
  if(!SESSION){accountHome();return;}
  return cloudFriends().then(function(res){
