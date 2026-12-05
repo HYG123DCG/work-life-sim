@@ -77,7 +77,7 @@ const UPDATE_NOTES=[
  {version:'2.3.2',date:'菜单导航修复',items:[
   '【修复】设置/成就/旧存档页不再显示游戏状态栏，彻底与存档内界面隔离',
   '【修复】这些页面的返回按钮改为「返回主菜单」，不再跳回存档内',
-  '【调整】成就页现在会读取存档中的进度，不再显示空成就'
+  '【修复】智能招人改为直接招满生产力上限（按员工上限算最高产能），不再按当前生产力微调','【调整】成就页现在会读取存档中的进度，不再显示空成就'
  ]},
  {version:'2.3.1',date:'日常互动加厚',items:[
   '【扩充】伴侣日常互动：每一条回应都重写到 50 字以上，婚前婚后共 1440 条',
@@ -2153,9 +2153,18 @@ function bizWorkersMenu(){
   {t:"🧹 批量解雇高级工人",f:()=>fireWorkers('high',readWQty())},
   {t:"🧹 批量解雇生产经理",f:()=>fireWorkers('pm',readWQty())},
   {t:`📈 扩招 ${cfg.ea} 人（${num(cost)}）`,f:expandWorkers},
-  {t:"🤖 智能招人（会解雇现有工人）",f:smartHire},
+  {t:"🤖 智能招人（招满生产力上限）",f:smartHire},
   {t:"🔙 返回",f:companyHome}
  ]);
+}
+/* 员工上限 wcap 下可达的最高生产力（招满为止的上限值） */
+function bizPowerCap(wcap){
+ let best=0;
+ for(let pm=0;pm<=Math.min(wcap,40);pm++){
+  const power=Math.floor(20*(wcap-pm)*(1+0.25*pm));
+  if(power>best)best=power;
+ }
+ return best;
 }
 function solveWorkers(target,wcap){
  if(!(target>0))return null;
@@ -2177,22 +2186,28 @@ function solveWorkers(target,wcap){
 }
 function smartHire(){
  const b=S.biz;
- const target=bizPower();
- if(target<=0){render('当前生产力为 0，没有可优化的空间。',[{t:"返回",f:bizWorkersMenu}]);return;}
- const best=solveWorkers(target,b.wcap);
+ const cap=b.wcap||0;
+ if(cap<=0){render('员工上限为 0，先去扩招。',[{t:"返回",f:bizWorkersMenu}]);return;}
+ const target=bizPowerCap(cap);          // 招满上限后的生产力
+ if(target<=0){render('当前员工上限算不出可行性，先去扩招。',[{t:"返回",f:bizWorkersMenu}]);return;}
+ const best=solveWorkers(target,cap);
  if(!best){render('在现有员工上限内找不到可行方案，先扩招吧。',[{t:"返回",f:bizWorkersMenu}]);return;}
+ const cur=bizPower();
  render(`══════ 🤖 智能招人方案 ══════
-目标生产力：${target}
+员工上限：${cap} 人（当前 ${bizWorkers()} 人）
+当前生产力：${cur}
+招满后的生产力上限：${target}
 推荐配置：低级 ${best.low} 人 · 高级 ${best.high} 人 · 生产经理 ${best.pm} 人
-结果生产力：${best.power}${best.exact?'（正好填满）':'（略高于目标）'}
+结果生产力：${best.power}${best.power===target?'（正好招满上限）':'（略高于上限）'}
 月工资合计：${num(best.wage)} 元
 
 ⚠️ 采用后会解雇现有全部工人（当前 低${b.low}/高${b.high}/经理${b.pm}），不计遣散成本。`,[
-  {t:"✅ 采用该方案",f:()=>{
+  {t:"✅ 采用该方案（招满上限）",f:()=>{
     b.low=best.low;b.high=best.high;b.pm=best.pm;
     saveGame();
-    render(`<span class="good">已按智能方案调整员工。</span>
-生产力：${bizPower()}　月工资合计：${num(bizWages())} 元`,[{t:"返回",f:bizWorkersMenu}]);
+    render(`<span class="good">已按智能方案招满员工。</span>
+员工：${bizWorkers()}/${b.wcap}　生产力：${bizPower()}（上限 ${bizPowerCap(b.wcap)}）
+月工资合计：${num(bizWages())} 元`,[{t:"返回",f:bizWorkersMenu}]);
   }},
   {t:"🔙 返回",f:bizWorkersMenu}
  ]);
