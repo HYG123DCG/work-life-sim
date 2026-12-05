@@ -77,7 +77,10 @@ const UPDATE_NOTES=[
  {version:'2.2.2',date:'登录注册优化',items:[
   '【优化】登录与注册拆成两个独立界面：登录只需账号+密码，注册才需要昵称和二次确认密码',
   '【优化】登录失败会给出中文原因（账号或密码不对 / 账号已被注册 / 密码太短 / 操作过于频繁）',
-  '【优化】会记住上次输入的账号，不用每次重敲'
+  '【优化】会记住上次输入的账号，不用每次重敲',
+  '【修复】上传存档失败时显示真实原因（未登录 / 本机无存档 / 服务端报错），不再是笼统的“请检查网络”',
+  '【修复】登录状态过期后会自动续期并重试，避免玩久了上传/读取突然失败',
+  '【修复】新设备（本机没有存档）打开账号页会崩溃，导致云存档看起来读不出来'
  ]},
  {version:'2.2.1',date:'好友与平衡调整',items:[
   '【修复】好友/账号界面不再显示当前存档状态栏；登录、退出或切换账号后回到主菜单，不会直接进入游戏',
@@ -1077,7 +1080,9 @@ function cloudFetch(path,opt){
    try{d=t?JSON.parse(t):null;}catch(e){d=t;}
    if(!r.ok){
     var m=(d&&(d.message||d.msg||d.error_description||d.error))||('HTTP '+r.status);
-    throw new Error(m);
+    var err=new Error(m);
+    err.status=r.status;
+    throw err;
    }
    return d;
   });
@@ -1139,24 +1144,44 @@ function cloudRestore(){
 }
 function cloudSlot(){try{return Number(localStorage.getItem('wlsSlot'))===2?2:1;}catch(e){return 1;}}
 function setCloudSlot(n){try{localStorage.setItem('wlsSlot',String(n));}catch(e){}}
+function cloudRefresh(){
+ if(!SESSION||!SESSION.refresh_token)return Promise.reject(new Error('登录已过期，请重新登录'));
+ return cloudFetch('/auth/v1/token?grant_type=refresh_token',{method:'POST',noauth:true,
+  body:{refresh_token:SESSION.refresh_token}})
+  .then(function(d){cloudSetSession(d);return true;});
+}
+function cloudWithAuth(fn){
+ return fn().catch(function(e){
+  if(e&&e.status===401&&SESSION&&SESSION.refresh_token){
+   return cloudRefresh().then(function(){return fn();});
+  }
+  throw e;
+ });
+}
 function cloudPush(slot){
- if(!SESSION||!SESSION.uid)return Promise.resolve(false);
- if(typeof S==='undefined'||!S)return Promise.resolve(false);
+ if(!SESSION||!SESSION.uid)return Promise.reject(new Error('还没有登录'));
+ if(typeof S==='undefined'||!S)return Promise.reject(new Error('本机还没有存档（先开始或读取一局游戏）'));
  const n=(slot===2?2:(slot===1?1:cloudSlot()));
- return cloudFetch('/rest/v1/saves',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',
-  body:{user_id:SESSION.uid,slot:n,data:S,ver:VERSION,updated_at:new Date().toISOString()}})
-  .then(function(){try{localStorage.setItem('wlsSyncAt',String(Date.now()));}catch(e){}cloudSyncProfile();return true;})
-  .catch(function(){
-   // 兼容还没执行双槽迁移的旧表（没有 slot 列）
-   return cloudFetch('/rest/v1/saves',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',
-    body:{user_id:SESSION.uid,data:S,ver:VERSION,updated_at:new Date().toISOString()}})
-    .then(function(){try{localStorage.setItem('wlsSyncAt',String(Date.now()));}catch(e){}cloudSyncProfile();return true;})
-    .catch(function(){return false;});
-  });
+ const payload={user_id:SESSION.uid,slot:n,data:S,ver:VERSION,updated_at:new Date().toISOString()};
+ const done=function(){try{localStorage.setItem('wlsSyncAt',String(Date.now()));}catch(e){}cloudSyncProfile();return true;};
+ return cloudWithAuth(function(){
+  return cloudFetch('/rest/v1/saves',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:payload});
+ }).then(done).catch(function(e){
+  // 兼容还没执行双槽迁移的旧表（没有 slot 列）
+  if(e&&e.status===400&&/slot/i.test(e.message||'')){
+   const legacy={user_id:SESSION.uid,data:S,ver:VERSION,updated_at:new Date().toISOString()};
+   return cloudWithAuth(function(){
+    return cloudFetch('/rest/v1/saves',{method:'POST',prefer:'resolution=merge-duplicates,return=minimal',body:legacy});
+   }).then(done);
+  }
+  throw e;
+ });
 }
 function cloudPullSlot(n){
  if(!SESSION||!SESSION.uid)return Promise.resolve(null);
- return cloudFetch('/rest/v1/saves?user_id=eq.'+SESSION.uid+'&slot=eq.'+n+'&select=data,updated_at,ver')
+ return cloudWithAuth(function(){
+  return cloudFetch('/rest/v1/saves?user_id=eq.'+SESSION.uid+'&slot=eq.'+n+'&select=data,updated_at,ver');
+ })
   .then(function(rows){return rows&&rows[0]?rows[0]:null;})
   .catch(function(){
    if(n!==1)return null;
@@ -1168,14 +1193,15 @@ function cloudPullSlot(n){
 function cloudPull(){return cloudPullSlot(cloudSlot());}
 function cloudSlotList(){
  if(!SESSION||!SESSION.uid)return Promise.resolve([]);
- return cloudFetch('/rest/v1/saves?user_id=eq.'+SESSION.uid+'&select=slot,data,updated_at,ver')
-  .then(function(rows){return rows||[];})
+ return cloudWithAuth(function(){
+  return cloudFetch('/rest/v1/saves?user_id=eq.'+SESSION.uid+'&select=slot,data,updated_at,ver');
+ }).then(function(rows){return rows||[];})
   .catch(function(){return [];});
 }
 function cloudScheduleSave(){
  if(!cloudReady()||!SESSION)return;
  try{clearTimeout(cloudTimer);}catch(e){}
- cloudTimer=setTimeout(function(){cloudPush();},2500);
+ cloudTimer=setTimeout(function(){cloudPush().catch(function(){});},2500);
 }
 function cloudSyncProfile(){
  if(!SESSION||!SESSION.uid||typeof S==='undefined'||!S)return Promise.resolve();
@@ -1373,10 +1399,14 @@ ${slotText}
  cloudMsg='';
 }
 function doUploadSlot(n){
+ if(!S){cloudMsg='本机还没有存档：先「继续上次游戏」或读取一个云存档，再上传';accountHome();return;}
  cloudMsg='上传中…';accountHomeRender(SLOT_CACHE);
- cloudPush(n).then(function(ok){
-  if(ok)setCloudSlot(n);
-  cloudMsg=ok?('✅ 已上传到存档'+n+'（之后自动保存到存档'+n+'）'):'❌ 上传失败，请检查网络';
+ cloudPush(n).then(function(){
+  setCloudSlot(n);
+  cloudMsg='✅ 已上传到存档'+n+'（之后自动保存到存档'+n+'）';
+  SLOT_CACHE=null;accountHome();
+ }).catch(function(e){
+  cloudMsg='❌ 上传失败：'+((e&&e.message)||'未知错误');
   SLOT_CACHE=null;accountHome();
  });
 }
@@ -1461,7 +1491,7 @@ function doCloudSignup(){
  cloudSignup(acc,pw,nick||acc).then(function(){
   cloudMsg='';
   setCloudSlot(1);
-  cloudPush(1).then(function(){SLOT_CACHE=null;showMainMenu();});
+  cloudPush(1).then(function(){SLOT_CACHE=null;showMainMenu();}).catch(function(){SLOT_CACHE=null;showMainMenu();});
  }).catch(function(e){cloudMsg='注册失败：'+cloudErrMsg(e);registerPage();});
 }
 
