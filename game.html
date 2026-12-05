@@ -6,7 +6,7 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>打工人生模拟器 v2.2.1</title>
+<title>打工人生模拟器 v2.2.2</title>
 <style>
   /* 基础动态渐变背景 */
   :root{--bg1:#0b0f14;--bg2:#131c26;--bg3:#1a2a2e;--bg4:#0f1c24;--bgFlat:#12161c}
@@ -51,12 +51,12 @@ body{background:linear-gradient(-45deg,var(--bg1),var(--bg2),var(--bg3),var(--bg
 <body>
 <div id="app"></div>
 <script>
-const VERSION='2.2.1';
-const SAVE_KEY='workLifeSave_v221';
+const VERSION='2.2.2';
+const SAVE_KEY='workLifeSave_v222';
 const UPDATE_URL='version.json';
 let UPDATE_INFO=null;
 // 已知历史存档键（即使浏览器不支持枚举，也能兜底读取）
-const OLD_SAVE_KEYS=['workLifeSave_v220','workLifeSave_v214','workLifeSave_v213','workLifeSave_v212','workLifeSave_v211','workLifeSave_v210','workLifeSave_v201','workLifeSave_v200','workLifeSave_v132','workLifeSave_v131','workLifeSave_v130','workLifeSave_v123','workLifeSave_v122'];
+const OLD_SAVE_KEYS=['workLifeSave_v221','workLifeSave_v220','workLifeSave_v214','workLifeSave_v213','workLifeSave_v212','workLifeSave_v211','workLifeSave_v210','workLifeSave_v201','workLifeSave_v200','workLifeSave_v132','workLifeSave_v131','workLifeSave_v130','workLifeSave_v123','workLifeSave_v122'];
 const LEGACY_KEYS=OLD_SAVE_KEYS;
 let MIGRATION_NOTICE=null;   // 首次自动升级时的提示，显示一次后清空
 
@@ -74,6 +74,11 @@ const THEMES={
 
 /* ==================== 更新公告 ==================== */
 const UPDATE_NOTES=[
+ {version:'2.2.2',date:'登录注册优化',items:[
+  '【优化】登录与注册拆成两个独立界面：登录只需账号+密码，注册才需要昵称和二次确认密码',
+  '【优化】登录失败会给出中文原因（账号或密码不对 / 账号已被注册 / 密码太短 / 操作过于频繁）',
+  '【优化】会记住上次输入的账号，不用每次重敲'
+ ]},
  {version:'2.2.1',date:'好友与平衡调整',items:[
   '【修复】好友/账号界面不再显示当前存档状态栏；登录、退出或切换账号后回到主菜单，不会直接进入游戏',
   '【修复】「立即上传存档」按钮无效（结果提示没有显示出来）',
@@ -1259,6 +1264,19 @@ function accountLabel(){
  if(SESSION)return '👤 '+(SESSION.nickname||SESSION.account||'已登录');
  return '👤 未登录';
 }
+let LAST_ACC=(function(){try{return localStorage.getItem('wlsLastAcc')||'';}catch(e){return '';}})();
+function cloudErrMsg(e){
+ const m=(e&&e.message)||String(e||'');
+ if(/invalid login credentials/i.test(m))return '账号或密码不对（也可能是这个账号还没注册）。密码区分大小写，请检查有没有打错。';
+ if(/user already registered/i.test(m))return '这个账号已经被注册过了。请点「已有账号，去登录」。';
+ if(/email address .* is invalid|invalid email/i.test(m))return '账号只能用英文小写字母、数字、下划线（3~20 位）。';
+ if(/password should be at least/i.test(m))return '密码太短，至少要 6 位。';
+ if(/rate limit|too many|over_email_send_rate_limit/i.test(m))return '操作太频繁了，请等 1 分钟再试。';
+ return m;
+}
+function formInput(id,label,type,value){
+ return `<div style="margin-top:10px">${label}<br><input id="${id}" type="${type||'text'}" maxlength="${type==='password'?32:20}" value="${value||''}" style="width:180px"></div>`;
+}
 function accountHome(){
  cloudMsg=cloudMsg||'';
  if(!cloudReady()){
@@ -1266,21 +1284,18 @@ function accountHome(){
   return;
  }
  if(!SESSION){
-  app.innerHTML=`<div class="content-box" style="margin-top:5px;text-align:left">
-<div style="color:#e6c86e;text-align:center;margin-bottom:8px">══════ 👤 账号 ══════</div>
-账号（小写字母/数字/下划线，3~20 位）：<br><input id="acc" type="text" maxlength="20" value="" style="width:170px"><br>
-密码（至少 6 位）：<br><input id="pw" type="password" maxlength="32" value="" style="width:170px"><br>
-昵称（注册时可填，可留空）：<br><input id="nick" type="text" maxlength="12" value="" style="width:170px">
-${cloudMsg?`<div style="color:#e8a76b;margin-top:8px">${cloudMsg}</div>`:''}
-<div style="color:#5c7a68;font-size:12px;margin-top:8px">注册后会自动把当前存档传到云端；不登录可以继续游客游玩。</div></div>
-<div id="btns" style="text-align:center;margin-top:10px"></div>`;
-  const btns=$("btns");
-  const mk=(t,f)=>{const b=document.createElement("button");b.textContent=t;b.onclick=f;b.style.display="block";b.style.width="100%";b.style.maxWidth="300px";b.style.margin="6px auto";btns.appendChild(b);};
-  mk("🔐 登录",doCloudLogin);
-  mk("✨ 注册",doCloudSignup);
-  mk("🚶 游客游玩",()=>{cloudMsg='';showMainMenu();});
-  mk("🔙 返回",()=>{cloudMsg='';showMainMenu();});
-  cloudMsg='';
+  renderMenu(`══════ 👤 账号 ══════
+还没有登录。
+
+· 登录：读取你这个账号的云存档
+· 注册：创建一个新账号，并把当前存档传上去
+
+游客也能正常玩，只是没有云存档和好友。`,[
+   {t:"🔐 登录",f:loginPage},
+   {t:"✨ 注册",f:registerPage},
+   {t:"🚶 游客游玩",f:()=>{cloudMsg='';showMainMenu();}},
+   {t:"🔙 返回",f:()=>{cloudMsg='';showMainMenu();}}
+  ]);
   return;
  }
  const syncAt=(function(){try{return Number(localStorage.getItem('wlsSyncAt'))||0;}catch(e){return 0;}})();
@@ -1306,27 +1321,66 @@ ${cloudMsg?`<div style="color:#e8a76b;margin-top:6px">${cloudMsg}</div>`:''}
  ]);
  cloudMsg='';
 }
+function loginPage(){
+ app.innerHTML=`<div class="content-box" style="margin-top:5px">
+<div style="color:#e6c86e;text-align:center;margin-bottom:6px">══════ 🔐 登录 ══════</div>
+${formInput('acc','账号：','text',LAST_ACC)}
+${formInput('pw','密码：','password','')}
+${cloudMsg?`<div style="color:#e8a76b;margin-top:8px">${cloudMsg}</div>`:''}
+<div style="color:#5c7a68;font-size:12px;margin-top:8px">还没有账号？点下面的「去注册」。</div></div>
+<div id="btns" style="text-align:center;margin-top:10px"></div>`;
+ const btns=$("btns");
+ const mk=(t,f)=>{const b=document.createElement("button");b.textContent=t;b.onclick=f;b.style.display="block";b.style.width="100%";b.style.maxWidth="300px";b.style.margin="6px auto";btns.appendChild(b);};
+ mk("🔐 登录",doCloudLogin);
+ mk("✨ 去注册",registerPage);
+ mk("🔙 返回",()=>{cloudMsg='';accountHome();});
+ cloudMsg='';
+}
+function registerPage(){
+ app.innerHTML=`<div class="content-box" style="margin-top:5px">
+<div style="color:#e6c86e;text-align:center;margin-bottom:6px">══════ ✨ 注册 ══════</div>
+${formInput('acc','账号（小写字母/数字/下划线，3~20 位）：','text',LAST_ACC)}
+${formInput('pw','密码（至少 6 位，区分大小写）：','password','')}
+${formInput('pw2','再输一次密码：','password','')}
+${formInput('nick','昵称（可留空，最多 12 字）：','text','')}
+${cloudMsg?`<div style="color:#e8a76b;margin-top:8px">${cloudMsg}</div>`:''}
+<div style="color:#5c7a68;font-size:12px;margin-top:8px">注册后会自动把当前存档上传到云端。<br>没有邮箱找回功能，密码请自己记牢。</div></div>
+<div id="btns" style="text-align:center;margin-top:10px"></div>`;
+ const btns=$("btns");
+ const mk=(t,f)=>{const b=document.createElement("button");b.textContent=t;b.onclick=f;b.style.display="block";b.style.width="100%";b.style.maxWidth="300px";b.style.margin="6px auto";btns.appendChild(b);};
+ mk("✨ 注册",doCloudSignup);
+ mk("🔐 已有账号，去登录",loginPage);
+ mk("🔙 返回",()=>{cloudMsg='';accountHome();});
+ cloudMsg='';
+}
 function doCloudLogin(){
  const acc=($("acc").value||'').trim().toLowerCase();
  const pw=$("pw").value||'';
- if(!/^[a-z0-9_]{3,20}$/.test(acc)){cloudMsg='账号只能用小写字母/数字/下划线，3~20 位';accountHome();return;}
- if(pw.length<6){cloudMsg='密码至少 6 位';accountHome();return;}
- cloudMsg='登录中…';accountHome();
+ LAST_ACC=acc;
+ try{localStorage.setItem('wlsLastAcc',acc);}catch(e){}
+ if(!/^[a-z0-9_]{3,20}$/.test(acc)){cloudMsg='账号只能用小写字母/数字/下划线，3~20 位';loginPage();return;}
+ if(pw.length<6){cloudMsg='密码至少 6 位';loginPage();return;}
+ cloudMsg='登录中…';loginPage();
  cloudLogin(acc,pw).then(function(){cloudMsg='';cloudCompare();})
-  .catch(function(e){cloudMsg='登录失败：'+e.message;accountHome();});
+  .catch(function(e){cloudMsg='登录失败：'+cloudErrMsg(e);loginPage();});
 }
 function doCloudSignup(){
  const acc=($("acc").value||'').trim().toLowerCase();
  const pw=$("pw").value||'';
+ const pw2=$("pw2").value||'';
  const nick=($("nick").value||'').trim();
- if(!/^[a-z0-9_]{3,20}$/.test(acc)){cloudMsg='账号只能用小写字母/数字/下划线，3~20 位';accountHome();return;}
- if(pw.length<6){cloudMsg='密码至少 6 位';accountHome();return;}
- cloudMsg='注册中…';accountHome();
+ LAST_ACC=acc;
+ try{localStorage.setItem('wlsLastAcc',acc);}catch(e){}
+ if(!/^[a-z0-9_]{3,20}$/.test(acc)){cloudMsg='账号只能用小写字母/数字/下划线，3~20 位';registerPage();return;}
+ if(pw.length<6){cloudMsg='密码至少 6 位';registerPage();return;}
+ if(pw!==pw2){cloudMsg='两次输入的密码不一致';registerPage();return;}
+ cloudMsg='注册中…';registerPage();
  cloudSignup(acc,pw,nick||acc).then(function(){
   cloudMsg='';
   cloudPush().then(function(){showMainMenu();});
- }).catch(function(e){cloudMsg='注册失败：'+e.message;accountHome();});
+ }).catch(function(e){cloudMsg='注册失败：'+cloudErrMsg(e);registerPage();});
 }
+
 function cloudCompare(){
  if(!SESSION){accountHome();return;}
  cloudPull().then(function(row){
