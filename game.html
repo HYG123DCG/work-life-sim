@@ -6,7 +6,7 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>打工人生模拟器 v2.3.1</title>
+<title>打工人生模拟器 v2.3.2</title>
 <style>
   /* 基础动态渐变背景 */
   :root{--bg1:#0b0f14;--bg2:#131c26;--bg3:#1a2a2e;--bg4:#0f1c24;--bgFlat:#12161c}
@@ -51,12 +51,12 @@ body{background:linear-gradient(-45deg,var(--bg1),var(--bg2),var(--bg3),var(--bg
 <body>
 <div id="app"></div>
 <script>
-const VERSION='2.3.1';
-const SAVE_KEY='workLifeSave_v231';
+const VERSION='2.3.2';
+const SAVE_KEY='workLifeSave_v232';
 const UPDATE_URL='version.json';
 let UPDATE_INFO=null;
 // 已知历史存档键（即使浏览器不支持枚举，也能兜底读取）
-const OLD_SAVE_KEYS=['workLifeSave_v230','workLifeSave_v222','workLifeSave_v221','workLifeSave_v220','workLifeSave_v214','workLifeSave_v213','workLifeSave_v212','workLifeSave_v211','workLifeSave_v210','workLifeSave_v201','workLifeSave_v200','workLifeSave_v132','workLifeSave_v131','workLifeSave_v130','workLifeSave_v123','workLifeSave_v122'];
+const OLD_SAVE_KEYS=['workLifeSave_v231','workLifeSave_v230','workLifeSave_v222','workLifeSave_v221','workLifeSave_v220','workLifeSave_v214','workLifeSave_v213','workLifeSave_v212','workLifeSave_v211','workLifeSave_v210','workLifeSave_v201','workLifeSave_v200','workLifeSave_v132','workLifeSave_v131','workLifeSave_v130','workLifeSave_v123','workLifeSave_v122'];
 const LEGACY_KEYS=OLD_SAVE_KEYS;
 let MIGRATION_NOTICE=null;   // 首次自动升级时的提示，显示一次后清空
 
@@ -74,6 +74,11 @@ const THEMES={
 
 /* ==================== 更新公告 ==================== */
 const UPDATE_NOTES=[
+ {version:'2.3.2',date:'菜单导航修复',items:[
+  '【修复】设置/成就/旧存档页不再显示游戏状态栏，彻底与存档内界面隔离',
+  '【修复】这些页面的返回按钮改为「返回主菜单」，不再跳回存档内',
+  '【调整】成就页现在会读取存档中的进度，不再显示空成就'
+ ]},
  {version:'2.3.1',date:'日常互动加厚',items:[
   '【扩充】伴侣日常互动：每一条回应都重写到 50 字以上，婚前婚后共 1440 条',
   '【调整】保留四种长相的语气差异：貌美软、平庸实、不好看冲、丑陋怯'
@@ -991,7 +996,7 @@ function loadGame(){
 function hasSave(){return !!loadGame();}
 /* 从旧版本存档恢复 */
 function showLegacySaves(){
- if(!S)S=newState();
+ if(!S){ const sv=loadGame(); S = sv || newState(); }
  const list=[];
  const keys=legacyCandidates();
  for(let i=0;i<keys.length;i++){
@@ -1000,21 +1005,19 @@ function showLegacySaves(){
  }
  list.sort((a,b)=>b.months-a.months);
  if(!list.length){
-  render(`没有找到可用的旧版本存档。\n\n（旧存档只有在你曾经用旧版本玩过、且没有清理浏览器数据时才存在）`,[{t:"🔙 返回设置",f:showSettings}]);
+  renderSubPage(`没有找到可用的旧版本存档。\n\n（旧存档只有在你曾经用旧版本玩过、且没有清理浏览器数据时才存在）`,[{t:"🔙 返回设置",f:showSettings}]);
   return;
  }
  const buttons=list.slice(0,6).map(x=>({t:`恢复 v${x.ver}（第 ${x.months} 月 · ${num(x.money)} 元）`,f:()=>{
    const raw=localStorage.getItem(x.key);
    let o=null;try{o=JSON.parse(raw);}catch(e){}
-   if(!o){render(`<span class="bad">这份存档已损坏，无法恢复。</span>`,[{t:"返回",f:showLegacySaves}]);return;}
+   if(!o){ renderSubPage(`<span class="bad">这份存档已损坏，无法恢复。</span>`,[{t:"🔙 返回设置",f:showSettings}]); return; }
    o=normalizeSave(o);o.saveFrom=x.ver;o.saveVer=VERSION;
-   S=o;applyBgSetting();saveGame();
-   render(`<span class="good">已恢复 v${x.ver} 的存档（第 ${o.totalMonths} 月，${num(o.money)} 元）。</span>\n已写入当前版本存档，旧存档仍然保留。`,[{t:"▶️ 进入游戏",f:mainMenu}]);
+   S=o;applyBgSetting();saveGame();mainMenu();
  }}));
  buttons.push({t:"🔙 返回设置",f:showSettings});
- render(`══════ 🕘 旧版本存档 ══════\n检测到 ${list.length} 份旧存档（不会删除，可随时恢复）。\n选择要恢复的一份：`,buttons);
+ renderSubPage(`══════ 🕘 旧版本存档 ══════\n检测到 ${list.length} 份旧存档（不会删除，可随时恢复）。\n选择要恢复的一份：`,buttons);
 }
-
 
 function checkAchievements(){
  if(!S)return;
@@ -1084,6 +1087,14 @@ function render(content,buttons){
  (buttons||[]).forEach(b=>{const el=document.createElement("button");el.textContent=b.t;el.onclick=b.f;btns.appendChild(el);});
 }
 // 菜单通用渲染（无状态栏，紧凑排版）
+/* 菜单类子页面（设置/成就/公告等）统一入口：
+   强制不带游戏状态栏，返回一律回主菜单，杜绝“返回到存档内”与状态栏串页 */
+function renderSubPage(content, ownButtons){
+  const list = (ownButtons || []).slice();
+  list.push({t:"🔙 返回主菜单", f:showMainMenu});
+  renderMenu(content, list);
+}
+
 function renderMenu(content, buttons){
  PAGE_TOKEN++;
  app.innerHTML=`<div class="content-box" style="margin-top:5px;text-align:center">` + content + `</div>` + `<div id="btns" style="text-align:center;margin-top:10px"></div>`;
@@ -1690,7 +1701,7 @@ function showMainMenu(){
 }
 
 function showAchievements(){
- if(!S) S=newState();
+ if(!S){ const sv=loadGame(); S = sv || newState(); }
  let content=`<div style="padding:2px 0"><h2 style="color:#e6c86e;text-align:center;font-size:16px;margin-bottom:10px">🏆 成就一览</h2>`;
  for(let key in ACH_LIST){
    const unlocked = S.achievements && S.achievements[key];
@@ -1706,11 +1717,7 @@ function showAchievements(){
  }
  content += `</div>`;
  
- const buttons = [{t:"🔙 返回", f:()=>{ 
-   if(S.totalMonths > 0 || S.job !== '无业') { mainMenu(); } else { showMainMenu(); }
- }}];
- 
- if(S.totalMonths === 0 && S.job === '无业'){ renderMenu(content, buttons); } else { render(content, buttons); }
+ renderSubPage(content);
 }
 
 function showSettings(){
@@ -1737,9 +1744,7 @@ function showSettings(){
    {t:s.romance?'关闭艳遇':'开启艳遇', f:()=>{ S.settings.romance=!S.settings.romance; if(hasSave())saveGame(); showSettings(); }}
  ];
  if(legacyCandidates().some(k=>!!readSave(k)))buttons.push({t:"🕘 从旧版本存档恢复", f:showLegacySaves});
- buttons.push({t:"🔙 返回", f:()=>{ if(S.totalMonths > 0 || S.job !== '无业') { mainMenu(); } else { showMainMenu(); } }});
- 
- if(S.totalMonths === 0 && S.job === '无业'){ renderMenu(content, buttons); } else { render(content, buttons); }
+ renderSubPage(content, buttons);
 }
 
 function applyBgVars(st){
