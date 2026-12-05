@@ -6,7 +6,7 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>打工人生模拟器 v2.2.2</title>
+<title>打工人生模拟器 v2.3.0</title>
 <style>
   /* 基础动态渐变背景 */
   :root{--bg1:#0b0f14;--bg2:#131c26;--bg3:#1a2a2e;--bg4:#0f1c24;--bgFlat:#12161c}
@@ -51,12 +51,12 @@ body{background:linear-gradient(-45deg,var(--bg1),var(--bg2),var(--bg3),var(--bg
 <body>
 <div id="app"></div>
 <script>
-const VERSION='2.2.2';
-const SAVE_KEY='workLifeSave_v222';
+const VERSION='2.3.0';
+const SAVE_KEY='workLifeSave_v230';
 const UPDATE_URL='version.json';
 let UPDATE_INFO=null;
 // 已知历史存档键（即使浏览器不支持枚举，也能兜底读取）
-const OLD_SAVE_KEYS=['workLifeSave_v221','workLifeSave_v220','workLifeSave_v214','workLifeSave_v213','workLifeSave_v212','workLifeSave_v211','workLifeSave_v210','workLifeSave_v201','workLifeSave_v200','workLifeSave_v132','workLifeSave_v131','workLifeSave_v130','workLifeSave_v123','workLifeSave_v122'];
+const OLD_SAVE_KEYS=['workLifeSave_v222','workLifeSave_v221','workLifeSave_v220','workLifeSave_v214','workLifeSave_v213','workLifeSave_v212','workLifeSave_v211','workLifeSave_v210','workLifeSave_v201','workLifeSave_v200','workLifeSave_v132','workLifeSave_v131','workLifeSave_v130','workLifeSave_v123','workLifeSave_v122'];
 const LEGACY_KEYS=OLD_SAVE_KEYS;
 let MIGRATION_NOTICE=null;   // 首次自动升级时的提示，显示一次后清空
 
@@ -74,6 +74,14 @@ const THEMES={
 
 /* ==================== 更新公告 ==================== */
 const UPDATE_NOTES=[
+ {version:'2.3.0',date:'丰富情感（文本大扩容）',items:[
+  '【新增】文本档案 texts.json：伴侣互动、春节互动、事件文案全部外置，云端加载，方便随时扩写',
+  '【扩充】伴侣互动：每种长相 × 婚前/婚后各 30 段，每段 2 个分支、每个分支 3 种随机回应；场景 50 字以上，回应 30 字以上',
+  '【扩充】春节伴侣互动：每个地点 × 每种长相 10 段；带伴侣回家见父母另按长相 10 段',
+  '【扩充】好/坏事件文案翻倍，每条按内容自带加减金额（15~100 字）',
+  '【扩充】特殊互动事件翻倍，两个分支改为概率结果：可能得钱、可能扣钱、可能落空',
+  '【调整】动态小标题改为「丰富情感！」'
+ ]},
  {version:'2.2.2',date:'登录注册优化',items:[
   '【优化】登录与注册拆成两个独立界面：登录只需账号+密码，注册才需要昵称和二次确认密码',
   '【优化】登录失败会给出中文原因（账号或密码不对 / 账号已被注册 / 密码太短 / 操作过于频繁）',
@@ -797,6 +805,50 @@ function newState(){return{
 const $=id=>document.getElementById(id);
 const app=$("app");
 const rnd=n=>Math.floor(Math.random()*n);
+let TEXTS=null;                 // 由 texts.json 动态载入，失败则回退内置文案
+function normScene(o){
+ if(!o)return null;
+ if(Array.isArray(o))return o.length>=5?o:null;
+ if(!o.s)return null;
+ const a=o.a||[],b=o.b||[];
+ const aReplies=Array.isArray(a[1])?a[1]:[String(a[1]||'…')];
+ const bReplies=Array.isArray(b[1])?b[1]:[String(b[1]||'…')];
+ return [o.s,a[0]||'…',aReplies,b[0]||'…',bReplies];
+}
+function loadTexts(){
+ if(typeof fetch!=='function')return Promise.resolve(false);
+ return fetch('texts.json?t='+Date.now(),{cache:'no-store'})
+  .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+  .then(function(d){
+   if(!d||typeof d!=='object')return false;
+   if(d.partner){
+    Object.keys(d.partner).forEach(function(t){
+     ['pre','post'].forEach(function(k){
+      if(d.partner[t]&&Array.isArray(d.partner[t][k]))d.partner[t][k]=d.partner[t][k].map(normScene).filter(Boolean);
+     });
+    });
+   }
+   if(d.spring){
+    Object.keys(d.spring).forEach(function(loc){
+     Object.keys(d.spring[loc]).forEach(function(t){
+      if(Array.isArray(d.spring[loc][t]))d.spring[loc][t]=d.spring[loc][t].map(normScene).filter(Boolean);
+     });
+    });
+   }
+   TEXTS=d;
+   return true;
+  })
+  .catch(function(){return false;});
+}
+function evItem(kind,tier){
+ const pool=(TEXTS&&TEXTS[kind]&&TEXTS[kind][String(tier)]);
+ if(pool&&pool.length){
+  const it=pick(pool);
+  if(it&&typeof it==='object'&&it.t)return {t:it.t,lo:Math.abs(it.lo|0),hi:Math.abs(it.hi|0)};
+ }
+ const a=TIER_AMT[kind][tier];
+ return {t:tierText((kind==='good'?GOOD_TIER:BAD_TIER)[tier]),lo:a[0],hi:a[1]};
+}
 const pick=a=>(Array.isArray(a)&&a.length)?a[rnd(a.length)]:'';
 const num=n=>n.toLocaleString('zh-CN');
 
@@ -1623,7 +1675,7 @@ function showMainMenu(){
    <div style="color:#5c7a68;font-size:11px;letter-spacing:1px;margin-bottom:6px">创建文明游戏环境，杜绝数据篡改偷盗</div>
    <div style="position:relative;display:inline-block">
      <h1 style="color:#87e0a8;font-size:22px;letter-spacing:1px;margin:0 0 4px;text-shadow:0 0 8px rgba(135,224,168,0.3);white-space:nowrap">打工人生模拟器</h1>
-     <span class="splash-txt">线上系统更新！</span>
+     <span class="splash-txt">丰富情感！</span>
    </div>
    <div style="color:#e6c86e;font-size:13px;margin-bottom:4px">作者：HYG大丑橘</div>
    <div style="color:#5c7a68;font-size:11px;margin-bottom:${migBanner?'4px':'10px'}">v${VERSION}</div>
@@ -3011,7 +3063,9 @@ function addAffection(n){
 function interactWithPartner(){
  if(S.partnerStage==='none'){mainMenu();return;}
  const kind=S.partnerStage==='married'?'after':'before';
- const scene=pick(INTERACT[S.partnerType][kind]);
+ let pool=(TEXTS&&TEXTS.partner&&TEXTS.partner[S.partnerType]&&TEXTS.partner[S.partnerType][kind]);
+ if(!pool||!pool.length)pool=INTERACT[S.partnerType][kind];
+ const scene=pick(pool);
  if(!scene){mainMenu();return;}
  const left=Math.max(0,10-(S.affGain||0));
  render(`══════ 💑 与「${S.partnerName}」（${S.partnerType}）互动 ══════
@@ -3127,16 +3181,17 @@ function genEvent(){
   const rr=rnd(100);
   if(set.superEvents&&rnd(1000)<5)return{type:'superLucky'};
   const tier=rr<5?1:(rr<15?2:(rr<35?3:(rr<55?4:5)));
-  const a=TIER_AMT.good[tier];
-  return{type:'money',desc:tierText(GOOD_TIER[tier]),amount:a[0]+rnd(a[1]-a[0]+1)};
+  const it=evItem('good',tier);
+  return{type:'money',desc:it.t,amount:it.lo+rnd(Math.max(1,it.hi-it.lo+1))};
  }
  if(r<90){                                  // 坏事件 30%
   const rr=rnd(100);
   if(set.superEvents&&rnd(1000)<5)return{type:'superDread'};
   const tier=rr<5?1:(rr<25?2:(rr<45?3:(rr<75?4:5)));
-  const a=TIER_AMT.bad[tier];
-  return{type:'money',desc:tierText(BAD_TIER[tier]),amount:-(a[0]+rnd(a[1]-a[0]+1))};
+  const it=evItem('bad',tier);
+  return{type:'money',desc:it.t,amount:-(it.lo+rnd(Math.max(1,it.hi-it.lo+1)))};
  }
+ if(TEXTS&&TEXTS.specials&&TEXTS.specials.length)return{type:'special2',idx:rnd(TEXTS.specials.length)};
  return{type:'special',idx:rnd(SPECIAL_EVENTS.length)};   // 特殊选择事件 10%
 }
 
@@ -3164,6 +3219,13 @@ function showNextEvent(){
 <span class="hint">${se.scene}</span>`,[
    {t:se.opts[0].label,f:()=>resolveBizSpecial(se,0)},
    {t:se.opts[1].label,f:()=>resolveBizSpecial(se,1)}
+  ]);
+ }else if(ev.type==='special2'){
+  const se=TEXTS.specials[ev.idx];
+  render(`${S.pendingBaseText}\n\n══════ 特殊事件 ══════
+<span class="hint">${se.scene}</span>`,[
+   {t:se.opts[0].label,f:()=>resolveSpecial2(se,0)},
+   {t:se.opts[1].label,f:()=>resolveSpecial2(se,1)}
   ]);
  }else if(ev.type==='special'){
   const se=SPECIAL_EVENTS[ev.idx];
@@ -3207,6 +3269,25 @@ function showNextEvent(){
  }
 }
 
+function resolveSpecial2(se,oi){
+ const opt=se.opts[oi];
+ const outs=(opt.outs&&opt.outs.length)?opt.outs:[{t:opt.result||'',kind:'none',w:1}];
+ let total=0;outs.forEach(function(o){total+=(o.w||1);});
+ let r=rnd(total),acc=0,out=outs[0];
+ for(let i=0;i<outs.length;i++){acc+=(outs[i].w||1);if(r<acc){out=outs[i];break;}}
+ let line=out.t||'';
+ if(out.kind==='gain'){
+  const amt=(out.lo||0)+rnd(Math.max(1,(out.hi||out.lo||0)-(out.lo||0)+1));
+  S.money+=amt;line+=`　<span class="good">+${num(amt)} 元</span>`;
+ }else if(out.kind==='loss'){
+  const amt=(out.lo||0)+rnd(Math.max(1,(out.hi||out.lo||0)-(out.lo||0)+1));
+  if(S.money>=amt){S.money-=amt;line+=`　<span class="bad">-${num(amt)} 元</span>`;}
+  else{const short=amt-S.money;S.money=0;S.debt+=short;line+=`　<span class="bad">-${num(amt)} 元（钱不够，欠款 ${num(short)} 元）</span>`;}
+ }
+ S.pendingBaseText+=`\n\n【特殊事件】你选择了「${opt.label}」\n${line}`;
+ checkAchievements();
+ render(`${S.pendingBaseText}`,[{t:"继续",f:()=>{S.eventQueue.shift();showNextEvent();}}]);
+}
 function resolveSpecial(se,oi){
  const opt=se.opts[oi];
  const amt=opt.min+rnd(Math.max(1,opt.max-opt.min+1));
@@ -3278,9 +3359,11 @@ function talkToParents(){
  let line;let tries=0;
  let pool = [];
  if(S.springChosen === 'home'){
-   pool = PARENT_TALK.home;
+   pool = PARENT_TALK.home.slice();
+   const extra=(TEXTS&&TEXTS.parentsWithPartner&&TEXTS.parentsWithPartner[S.partnerType]);
+   if(S.partnerStage !== 'none' && extra && extra.length) pool = pool.concat(extra);
  }else{
-   pool = PARENT_TALK.local_no_partner;
+   pool = PARENT_TALK.local_no_partner.slice();
    if(S.partnerStage !== 'none' && PARENT_TALK.local_partner[S.partnerType]){
       pool = pool.concat(PARENT_TALK.local_partner[S.partnerType]);
    }
@@ -3292,7 +3375,8 @@ ${line}`,[{t:"再聊聊",f:talkToParents},{t:"🔙 返回春节",f:showSpringMai
 }
 function springPartnerInteract(){
  if(S.partnerStage==='none'){showSpringMain();return;}
- const pool=SPRING_PARTNER[S.springChosen][S.partnerType];
+ let pool=(TEXTS&&TEXTS.spring&&TEXTS.spring[S.springChosen]&&TEXTS.spring[S.springChosen][S.partnerType]);
+ if(!pool||!pool.length)pool=SPRING_PARTNER[S.springChosen][S.partnerType];
  let idx;do{idx=rnd(pool.length);}while(idx===S.lastSpringPartnerIdx&&pool.length>1);
  S.lastSpringPartnerIdx=idx;
  const scene=pool[idx];
@@ -3921,6 +4005,7 @@ function showSplash(){
 }
 
 try{
+  loadTexts();
   showSplash();
   checkUpdate();
   setInterval(checkUpdate,300000);
